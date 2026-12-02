@@ -1,6 +1,6 @@
 /*
  * exBASIC - BASIC compiler for the Atari 8-bit computers
- * Based on FastBasic, Copyright (C) 2017-2025 Daniel Serpell
+ * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by

@@ -1,5 +1,5 @@
 ;
-; exBASIC - BASIC compiler for the Atari 8-bit computers, based on FastBasic
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ;
 ; This program is free software; you can redistribute it and/or modify
 ; it under the terms of the GNU General Public License as published by
@@ -29,7 +29,7 @@
 ; RUN "D:FILE" opens the file in channel #7 (in the BASIC code), and then
 ; calls DO_RUN: if the file was opened, it copies the COMMON variables to a
 ; buffer just below MEMTOP and loads the program with a small XEX loader in
-; page 6, so the load can't overwrite it.
+; the configured RUN workspace, so the load can't overwrite it.
 ;
 ; The COMMON statement calls DO_COMMON_LOAD, that copies the saved values to
 ; the variables if the buffer is valid and the list of variables (types and
@@ -38,12 +38,12 @@
 ; The compiler generates the table of COMMON variables:
 ;       .word   signature       ; from the variable count and types
 ;       .byte   count
-;       .byte   type            ; 0 = integer, 1 = floating point, 2 = string
+;       .byte   type            ; 0=WORD, 1=FLOAT, 2=STRING, 3=UWORD, 4=LONG
 ;       .word   address         ; of the variable
 ;       ...
 ;
-; Each value uses 2, 6 or 256 bytes in the buffer.  The header is at $06F0,
-; outside the area used by the string functions ($0600-$067F):
+; Each value uses 2, 4, 6 or 256 bytes in the buffer. The header occupies the
+; final 16 bytes of the configured workspace:
 ;       .byte   $FB, $C0       ; magic
 ;       .word   signature
 ;       .word   buffer address
@@ -55,9 +55,13 @@
 
         .include        "target.inc"
 
+        .import         __EXB_RUN_HEADER__, __EXB_RUN_WORKSPACE__
+        .import         __EXB_RUN_WORKSPACE_SIZE__
+        .import         __RUNLOADER_LOAD__, __RUNLOADER_RUN__, __RUNLOADER_SIZE__
+
 NMIEN_REG = $D40E
 
-HEADER  = $06F0
+HEADER  = __EXB_RUN_HEADER__
 H_MAGIC = HEADER
 H_SIG   = HEADER + 2
 H_BUF   = HEADER + 4
@@ -99,7 +103,7 @@ vtype   = tmp3+1        ; current variable type
         ldx     vtype
         lda     sizes, x
         rts
-sizes:  .byte   1, 5, 0
+sizes:  .byte   1, 5, 0, 1, 3
 .endproc
 
         ; bufp += size of vtype
@@ -305,24 +309,26 @@ cnext:  jsr     next_buf
 load:   ; Disable display list interrupts, the handlers will be overwritten
         lda     #$40
         sta     NMIEN_REG
-        ; Copy loader to page 6 and run it
+        ; Copy the already-linked loader image to its configured run address.
         ldx     #0
-:       lda     loader_image, x
-        sta     LOADER, x
+:       lda     __RUNLOADER_LOAD__, x
+        sta     __RUNLOADER_RUN__, x
         inx
-        cpx     #LOADER_SIZE
+        cpx     #<__RUNLOADER_SIZE__
         bne     :-
         lda     saved_cpu_stack
         sta     ld_stack
         lda     no_common
         sta     ld_no_buf
-        jmp     LOADER
+        jmp     __RUNLOADER_RUN__
 
 no_common:
         .byte   0
 .endproc
 
-; The XEX loader, runs in page 6.  Reads from channel #7, already open.
+; The XEX loader runs in the configured workspace.  LD65 stores its image
+; with the runtime but resolves all internal addresses at the run address.
+; It reads from channel #7, already open.
 ; Its variables are in the interpreter zero page temporaries, not part of the
 ; program file, so they can't be overwritten by the loaded program.
         ; The loader's variables are in page zero above $CB: the program's
@@ -334,8 +340,7 @@ ld_start        = $CE
 ld_stack        = $D0
 ld_no_buf       = $D1
 
-loader_image:
-        .org    $0600
+        .segment "RUNLOADER"
 LOADER:
         ldx     ld_stack        ; Restore the stack of the program start,
         txs                     ; so the new program returns to DOS on END
@@ -368,13 +373,19 @@ ld_seg: jsr     ld_read2        ; Segment start
         sta     ld_start+1
         jsr     ld_read2        ; Segment end
         bmi     ld_fail
-        ; Can't load into page 6
-        lda     ld_start+1
-        cmp     #7
-        bcs     :+              ; start >= $0700, ok
+        ; Don't overwrite the configured loader workspace or its header.
+        ; The segment is safe when end < workspace start or when
+        ; start >= workspace start + workspace size.
+        lda     ld_hdr
+        cmp     #<__EXB_RUN_WORKSPACE__
         lda     ld_hdr+1
-        cmp     #6
-        bcs     ld_fail         ; end >= $0600, overlaps
+        sbc     #>__EXB_RUN_WORKSPACE__
+        bcc     :+
+        lda     ld_start
+        cmp     #<(__EXB_RUN_WORKSPACE__ + __EXB_RUN_WORKSPACE_SIZE__)
+        lda     ld_start+1
+        sbc     #>(__EXB_RUN_WORKSPACE__ + __EXB_RUN_WORKSPACE_SIZE__)
+        bcc     ld_fail
 :       ; Can't load over the COMMON buffer, from H_BUF to MEMTOP
         lda     ld_no_buf
         bne     :+
@@ -453,9 +464,5 @@ ld_close:
         jmp     CIOV
 
 ld_end:
-        .reloc
-
-LOADER_SIZE = ld_end - LOADER
-        .assert LOADER_SIZE <= $F0, error, "RUN loader too big for page 6"
 
 ; vi:syntax=asm_ca65

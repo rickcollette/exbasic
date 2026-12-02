@@ -1,6 +1,6 @@
 # Appendix C. Differences from Other BASICs
 
-Programmers coming from Atari BASIC, Turbo BASIC XL or FastBasic will find
+Programmers coming from Atari BASIC, Turbo BASIC XL, or earlier exBASIC releases will find
 familiar commands attached to a rather different language.  The tables and
 notes below cover what changed, what's missing and the usual porting traps.
 Examples in another BASIC are marked as comparisons; the exBASIC examples
@@ -8,7 +8,7 @@ compile and their output is real.
 
 ## Summary
 
-| Feature | Atari BASIC | Turbo BASIC XL | FastBasic | exBASIC |
+| Feature | Atari BASIC | Turbo BASIC XL | Earlier releases | exBASIC |
 |---------|-------------|----------------|-----------|---------|
 | Where programs are written | on the Atari | on the Atari | Atari IDE or PC | PC, any editor |
 | How programs run | interpreted | interpreted | compiled to bytecode | compiled to bytecode and 6502 machine code |
@@ -143,7 +143,7 @@ a keyword and a name that follows it: `FOR I = 1 TO N`, not `FORI=1TON`.
 ### Strings
 
 Strings don't need `DIM`.  Every string variable holds up to 255
-characters and takes 256 bytes of memory once assigned.  `DIM A$(10)` does
+characters and takes 257 bytes of heap memory once assigned. `DIM A$(10)` does
 not set the size of a string: it creates an array of 11 strings, `A$(0)`
 to `A$(10)`.  Remove the `DIM` of simple strings when porting.
 
@@ -316,17 +316,17 @@ section above also applies (line numbers, integers, strings, `DATA`,
 Note that `DEC` is a statement in exBASIC (subtract 1), not the Turbo
 BASIC function that converts a hexadecimal string.
 
-## Differences from FastBasic
+## Differences from earlier releases
 
-exBASIC is based on FastBasic 4.x and keeps most of its language, so
-FastBasic programs need few changes.
+exBASIC keeps most of its earlier language, so existing programs need few
+changes.
 
 ### PROC and EXEC are replaced by FUNC
 
-FastBasic procedures are defined with `PROC Name` ...  `ENDPROC` and
+Earlier procedures are defined with `PROC Name` ... `ENDPROC` and
 called with `EXEC Name` or `@Name`.  exBASIC replaces them with `FUNC`,
 which has typed parameters, local variables, several results and
-recursion, and is called by name.  FastBasic (for comparison only):
+recursion, and is called by name. Earlier syntax (for comparison only):
 
 ```
 EXEC ShowArea 3, 4
@@ -339,7 +339,7 @@ ENDPROC
 exBASIC:
 
 ```basic
-' A FastBasic PROC with a result, written as a FUNC
+' An earlier PROC with a result, written as a FUNC
 Area = RectArea(3, 4)
 PRINT "AREA: "; Area
 
@@ -356,7 +356,7 @@ AREA: 12
 ```
 
 To port: change `PROC Name A B` to `FUNC Name(A, B)`, `ENDPROC` to
-`ENDFUNC`, and `EXEC Name X, Y` or `@Name X, Y` to `Name(X, Y)`.  FastBasic
+`ENDFUNC`, and `EXEC Name X, Y` or `@Name X, Y` to `Name(X, Y)`. Earlier
 procedure parameters are global variables; `FUNC` parameters are
 private to the function, so a procedure that changed a global through its
 parameter must now return the value.  See [Functions](07-functions.md).
@@ -380,11 +380,11 @@ Code](16-memory-and-machine-code.md)).
 - Compilation of the integer code to 6502 machine code, with the options
   `-native:hot`, `-native:all` and `-no-native`, and more combined
   bytecode instructions.  Integer programs run 2.6 to 6 times faster than
-  with FastBasic (see [Benchmarks](20-performance-and-memory.md#benchmarks)).
+  than the earlier bytecode-only approach (see [Benchmarks](20-performance-and-memory.md#benchmarks)).
 
 ### Removed
 
-- The integrated editor and compiler on the Atari (the FastBasic IDE).
+- The integrated editor and compiler on the Atari.
   Programs are written and compiled on a PC only.
 - The Atari 5200 target.
 - The separate integer and floating point targets (`atari-int`,
@@ -393,25 +393,16 @@ Code](16-memory-and-machine-code.md)).
   when the program uses it.
 - `PROC`, `ENDPROC`, `EXEC` and the `@Name` call shorthand.
 
-### Renamed
-
-| FastBasic | exBASIC |
-|-----------|---------|
-| `fastbasic` compiler | `exbasic` |
-| `FASTBASIC_HOME` environment variable | `EXBASIC_HOME` |
-| `fastbasic.cfg`, `fastbasic-*.lib` | `exbasic.cfg`, `exbasic.lib`, `exbasic-cart.cfg`, `exbasic-cart.lib` |
-| `fbprof` profiler | `exbprof` |
-
 Other changes:
 
 - A `FUNC` name can't be used as a variable or `DATA` array name.
 - The abbreviation of `RETURN` is `RET.`.
 - `IF cond THEN` applies to the rest of the line, as in Atari BASIC.  In
-  FastBasic, `THEN` applies to one statement only, so a FastBasic line
+  earlier releases, `THEN` applies to one statement only, so a line
   like `IF A THEN B = 1 : C = 2` now makes `C = 2` conditional too.
 - `AND` and `OR` evaluate the right side only when it is needed.
 - `XIO` takes its parameters in the Atari BASIC order:
-  `XIO cmd, #channel, aux1, aux2, dev$` instead of FastBasic's
+  `XIO cmd, #channel, aux1, aux2, dev$` instead of the earlier
   `XIO #channel, cmd, aux1, aux2, dev$`.
 - `A`, `A$` and `A%` are different variables.  A keyword is recognized
   only as a whole word: `COLORS` is a name, not `COLOR S`.
@@ -431,7 +422,7 @@ Other changes:
    blocks and `FUNC`s.
 2. Convert every `IF ...  THEN` with a line number after `THEN` to an
    `IF` ...  `ENDIF` block.  One-line `IF`s with several statements after
-   `THEN` work as in Atari BASIC (but not as in FastBasic).
+   `THEN` work as in Atari BASIC (unlike the earlier one-statement rule).
 3. Decide which variables need floating point and add `%` to their names;
    leave the rest as integers.
 4. Rename variables that share a name with an array of the same type.
@@ -442,6 +433,6 @@ Other changes:
    operation.
 8. Put a comma after `#channel` in `INPUT`, `GET` and the other I/O
    statements (`PRINT` and `PUT` also accept `;`).  Programs from
-   FastBasic must reorder the `XIO` arguments.
+   older source using the alternate order must reorder the `XIO` arguments.
 9. Compile, and read the error messages: [Error
    Messages](B-error-messages.md) explains each of them.

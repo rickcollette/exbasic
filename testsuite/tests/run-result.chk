@@ -1,0 +1,4 @@
+Name: RUN returns an opening failure through RESULT
+Test: run
+Output:
+1

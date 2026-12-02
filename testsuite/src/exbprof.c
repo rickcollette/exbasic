@@ -1,5 +1,5 @@
 /*
- * exBASIC - BASIC compiler for the Atari 8-bit computers, based on FastBasic
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,6 +29,7 @@
 
 #include "atari.h"
 #include "sim65.h"
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -213,10 +214,10 @@ int main(int argc, char **argv)
     for (int t = 0; t < 256; t++)
         ntok += tok_count[t];
 
-    printf("\n%s: %llu cycles (%.2f s at 1.79MHz, without DMA)\n", xex,
-           (unsigned long long)total, total / 1789773.0);
-    printf("%llu instructions dispatched, %.1f cycles per instruction\n\n",
-           (unsigned long long)ntok, ntok ? (double)total / ntok : 0.0);
+    printf("\n%s: %" PRIu64 " cycles (%.2f s at 1.79MHz, without DMA)\n", xex,
+           total, total / 1789773.0);
+    printf("%" PRIu64 " instructions dispatched, %.1f cycles per instruction\n\n",
+           ntok, ntok ? (double)total / ntok : 0.0);
 
     printf("Cycles per runtime routine:\n");
     for (int n = 0; n < 16; n++)

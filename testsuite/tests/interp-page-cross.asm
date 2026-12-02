@@ -1,6 +1,6 @@
 ; Page-boundary regression test for token handlers.
 ;
-; This file is appended to the compiler-generated assembly by fbtest for
+; This file is appended to the compiler-generated assembly by exbtest for
 ; cross tests.  Each page starts with a JUMP back to the test at the end of
 ; that page.  The test's last immediate byte is at $xxFF.  A correct handler
 ; advances to the next page; a handler that misses the carry wraps to the
@@ -45,26 +45,26 @@ test_num:
         .align  256
         .byte   TOK_JUMP
         .word   test_var_load
-        .res    251, 0
+        .res    250, 0
 test_var_load:
         .byte   TOK_VAR_LOAD
-        .byte   <((fb_var_A - (EXB_VARS & $FF00)) / 2)
+        .word   eb_var_A
 
         .align  256
         .byte   TOK_JUMP
         .word   test_var_store
-        .res    251, 0
+        .res    250, 0
 test_var_store:
         .byte   TOK_VAR_STORE
-        .byte   <((fb_var_A - (EXB_VARS & $FF00)) / 2)
+        .word   eb_var_A
 
         .align  256
         .byte   TOK_JUMP
         .word   test_var_addr
-        .res    251, 0
+        .res    250, 0
 test_var_addr:
         .byte   TOK_VAR_ADDR
-        .byte   <((fb_var_A - (EXB_VARS & $FF00)) / 2)
+        .word   eb_var_A
 
         .align  256
         .byte   TOK_JUMP
@@ -86,7 +86,7 @@ test_byte_put:
         .res    250, 0
 test_num_poke:
         .byte   TOK_NUM_POKE
-        .word   fb_var_A
+        .word   eb_var_A
 
         .align  256
         .byte   TOK_JUMP

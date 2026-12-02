@@ -4,9 +4,14 @@
 
 | Type | Name suffix | Values | Memory | Initial value |
 | --- | --- | --- | --- | --- |
-| Integer | none | -32768 to 32767 | 2 bytes | 0 |
+| `WORD` | none or `AS WORD` | -32768 to 32767 | 2 bytes | 0 |
+| `UWORD` | `AS UWORD` | 0 to 65535 | 2 bytes | 0 |
+| `LONG` | `AS LONG` | -2147483648 to 2147483647 | 4 bytes | 0 |
 | Floating point | `%` | about ±1E-98 to ±1E+98, 9 to 10 digits | 6 bytes | 0 |
-| String | `$` | 0 to 255 characters | 2 bytes, plus 256 bytes once assigned | empty string |
+| String | `$` | 0 to 255 characters | 2 bytes, plus 257 bytes once assigned | empty string |
+| Bounded string | `AS STRING(n)` | 0 to `n` characters | 2-byte descriptor plus `n + 2` static bytes | empty string |
+| Large text | `AS TEXT(n)` | 0 to `n` characters | 2-byte descriptor plus `n + 4` static bytes | empty text |
+| Binary blob | `AS BLOB(n)` | 0 to `n` bytes | 2-byte descriptor plus `n + 4` static bytes | empty blob |
 
 The suffix is part of the name and fixes the type of the variable for the
 whole program.  `Score`, `Score$` and `Score%` are three different
@@ -16,9 +21,22 @@ exist (see [Names](03-language-basics.md#names)).
 
 ### Integer variables
 
-Integer variables hold whole numbers from -32768 to 32767, stored in 16 bits
-(two bytes).  They are the default type and the fastest one: use them for
-counters, coordinates, scores, addresses and anything else that fits.
+`WORD` variables hold signed whole numbers from -32768 to 32767 in two
+bytes. They are the legacy default and the fastest numeric type. `UWORD`
+uses the same two bytes as an unsigned value from 0 to 65535. `LONG` is a
+signed four-byte value from -2147483648 to 2147483647.
+
+Declare the wider forms explicitly:
+
+```basic
+DIM Address AS UWORD
+DIM Total AS LONG
+```
+
+All three types use two's-complement wraparound. Mixing `WORD` and `UWORD`
+produces `LONG`; any integer expression containing `LONG` produces `LONG`.
+Use `CWORD`, `CUWORD`, or `CLONG` when an assignment changes signedness or
+narrows a value. See [Integer types](05-expressions.md#integer-types).
 
 Integer arithmetic wraps around: adding 1 to 32767 gives -32768, with no
 error (see [Integer arithmetic](05-expressions.md#integer-arithmetic)).
@@ -66,8 +84,8 @@ the functions.
 ### String variables
 
 String variables have names ending in `$`.  They hold text of 0 to 255
-characters.  The first assignment to a string variable reserves a 256-byte
-buffer for it (one byte for the length and 255 for the characters); later
+characters.  The first assignment to a string variable reserves a 257-byte
+buffer for its capacity, length, and up to 255 characters; later
 assignments reuse the same buffer, whatever the length of the text.
 
 ```basic
@@ -83,6 +101,31 @@ HELLO, WORLD has 12 characters
 ```
 
 [Chapter 8](08-strings.md) describes strings in detail.
+
+### Bounded strings, large text, and binary blobs
+
+Use an `AS` declaration when storage must have a known capacity:
+
+```basic
+DIM Name AS STRING(40)
+DIM Article AS TEXT(4096)
+DIM Packet AS BLOB(1024)
+```
+
+`STRING(n)` uses an 8-bit length and accepts capacities from 0 through 255.
+Assignments known only at run time are cut to the destination capacity. A
+constant that cannot fit is rejected by the compiler.
+
+`TEXT(n)` uses 16-bit lengths and indexes for textual data beyond 255 bytes.
+It supports `LEN`, comparisons, slicing, concatenation, `PRINT`, and
+`BYREF`/`CONST` parameters. `STRING` widens to `TEXT` automatically. Narrow
+explicitly with `TOSTRING`; the destination capacity controls truncation.
+
+`TEXT(n)` and `BLOB(n)` capacities may be up to 65533, subject to the target's
+real memory. `BLOB(n)` stores binary bytes and a 16-bit current length. Use
+`Packet(index)` to access a byte, `LEN(Packet)` for its transfer length, and
+`ADR(Packet)` or `&Packet` for its data address. BLOB does not implicitly
+convert to or from text.
 
 ## Creating variables
 
@@ -131,27 +174,21 @@ it.
 
 ### Global and private variables
 
-All variables are global: they can be used anywhere in the program,
-including inside functions.  The exceptions are the parameters, named results
-and `LOCAL` variables of a function, which are private to that function (see
-[chapter 7](07-functions.md)).
+Variables created outside a function are global. Parameters, named results,
+`LOCAL` variables, and typed buffers declared with `DIM` inside a function
+are private to that function (see [chapter 7](07-functions.md)).
 
-### Limit on the number of variables
+### Variable storage limits
 
-All variables are kept in one area of at most 512 bytes.  Each integer
-variable, string variable and array uses 2 bytes, and each floating point
-variable uses 6 bytes, so a program can have up to 256 integer variables, or
-fewer if it uses floating point variables.  Function parameters, results and
-local variables count too.  The contents of strings and arrays are kept
-elsewhere and do not count.
+Globals use relocatable storage and are limited by the selected target's
+linked memory regions, not by a 512-byte table. `WORD`, `UWORD`, string and
+array descriptors use 2 bytes, `LONG` globals use 4 bytes, and floating-point
+globals use 6 bytes. Bounded buffers are reported separately. Parameters,
+results, locals, owned buffers, and hidden temporaries live in per-call frames.
 
-If the program has too many variables, the compiler stops with:
-
-```
-exbasic: prog.bas: too many variables, they use 600 bytes and the limit is 512 (integer and string variables use 2 bytes, floating point 6); use arrays for big tables
-```
-
-Use arrays to hold large groups of values.
+If globals no longer fit, the linker reports the overflowing region. If the
+runtime heap and downward-growing frames meet, execution stops with error 2.
+Use `-memory-report` to see the relevant totals.
 
 ## Assignment
 
@@ -162,6 +199,8 @@ Gives a new value to a variable or array element.
 var = expression
 var$ = text$
 var$ =+ text$
+text = text-expression
+blob(index) = byte-expression
 var1, var2, ... = function(args)
 ```
 Abbreviation: none (there is no `LET` keyword)
@@ -172,11 +211,15 @@ given by its suffix.
 
 | Target | Allowed values | Notes |
 | --- | --- | --- |
-| Integer variable or word array element | Integer expression | A floating point value is an error; convert it with `INT` (rounds to the nearest integer). |
+| `WORD` variable or array element | `WORD`, or an explicit `CWORD(...)` conversion | Convert floating point with `INT`; convert `UWORD`/`LONG` explicitly. |
+| `UWORD` variable or array element | `UWORD`, or an explicit `CUWORD(...)` conversion | Signedness-changing assignments are explicit. |
+| `LONG` variable or array element | `LONG`, `WORD`, or `UWORD` | 16-bit integers widen automatically. |
 | Byte array element | Integer expression | Only the low 8 bits are stored: 300 is stored as 44, -1 as 255. |
 | Floating point variable or array element | Floating point or integer expression | Integers are converted to floating point. |
 | `%(addr)` | Floating point expression | Stores 6 bytes at address `addr` (see [chapter 9](09-floating-point.md)). |
-| String variable or array element | String expression | Text longer than 255 characters is cut. |
+| String variable or array element | String expression | The value is cut to capacity; an oversized compile-time constant is rejected. |
+| `TEXT` variable | `TEXT`, or a `STRING` value | `STRING` widens automatically; use `TOSTRING` for the reverse direction. |
+| `BLOB` byte | Integer expression | Only the low 8 bits are stored; BLOB has no implicit text conversion. |
 
 The form `var$ =+ text$` appends the text to the end of the string variable,
 like `var$ = var$ + text$` (see [chapter 8](08-strings.md)).
@@ -288,9 +331,11 @@ including as the target of an assignment, `INC`, `DEC`, `INPUT`, `GET` and
 | Kind | How to create | Values | Memory per element |
 | --- | --- | --- | --- |
 | Word | `DIM A(n)` or `DIM A(n) WORD` | -32768 to 32767 | 2 bytes |
+| Unsigned word | `DIM A(n) AS UWORD` | 0 to 65535 | 2 bytes |
+| Long | `DIM A(n) AS LONG` | -2147483648 to 2147483647 | 4 bytes |
 | Byte | `DIM A(n) BYTE` | 0 to 255 | 1 byte |
 | Floating point | `DIM A%(n)` | Floating point | 6 bytes |
-| String | `DIM A$(n)` | 0 to 255 characters | 2 bytes, plus 256 bytes for each element once assigned |
+| String | `DIM A$(n)` | 0 to 255 characters | 2 bytes, plus 257 bytes for each element once assigned |
 
 Byte arrays use half the memory of word arrays and are a good choice for
 flags, small counters, screen data and tables of bytes.  When you store a
@@ -308,8 +353,9 @@ they come from calculations or from the user.
 ### Arrays in memory
 
 The elements of an array are stored one after the other: element `I` of a
-word array is at `ADR(A) + 2 * I`, element `I` of a byte array at
-`ADR(A) + I`, element `I` of a floating point array at `ADR(A%) + 6 * I`.
+word or unsigned-word array is at `ADR(A) + 2 * I`, a long-array element is
+at `ADR(A) + 4 * I`, a byte-array element at `ADR(A) + I`, and a
+floating-point element at `ADR(A%) + 6 * I`.
 `ADR(A)` (or `&A`) gives the address of element 0 (see
 [chapter 16](16-memory-and-machine-code.md)).
 
@@ -322,6 +368,7 @@ Creates arrays and declares variables.
 
 ```
 DIM name(size) [WORD | BYTE], ...
+DIM name(size) AS [WORD | UWORD | LONG], ...
 DIM name%(size), ...
 DIM name$(size), ...
 DIM name, name%, name$, ...
@@ -333,6 +380,8 @@ separated by commas and can be of different kinds.
 
 - `name(size)` creates a word array with elements 0 to `size`.  The word
   `WORD` (abbreviation `W.`) can be written after it but is not needed.
+- `name(size) AS UWORD` and `name(size) AS LONG` create explicitly typed
+  integer arrays. `AS WORD` is also accepted.
 - `name(size) BYTE` creates a byte array (abbreviation `B.`).
 - `name%(size)` creates a floating point array.
 - `name$(size)` creates a string array.  `BYTE` and `WORD` cannot be used
@@ -358,7 +407,8 @@ Rules and limits:
   | Kind | Largest size |
   | --- | --- |
   | Byte array | 32767 |
-  | Word array, string array | 16383 |
+  | Word, unsigned-word, string array | 16383 |
+  | Long array | 8191 |
   | Floating point array | 5375 |
 
   A constant size out of range is a compile error, for example
@@ -416,7 +466,7 @@ WORD:  20
 BYTE:  10
 FLOAT: 60
 STRING: 20
-ONE STRING ASSIGNED: 256
+ONE STRING ASSIGNED: 257
 ```
 
 ## Constant arrays with DATA
@@ -426,6 +476,8 @@ Defines an array with initial values, stored in the program.
 
 ```
 DATA name() [WORD] [ROM | [segment]] = value, value, ...
+DATA name() AS UWORD [ROM | [segment]] = value, value, ...
+DATA name() AS LONG [ROM | [segment]] = value, value, ...
 DATA name() BYTE [ROM | [segment]] = item, item, ...
 DATA name%() [ROM | [segment]] = fp, fp, ...
 DATA name() BYTEFILE [ROM | [segment]] "file"
@@ -445,6 +497,8 @@ The parts of the statement:
 | --- | --- |
 | `name()` | The name of the new array, followed by `()`. Use a name ending in `%` for floating point values. The name must not be used by another `DATA` array or a function. |
 | `WORD` (`W.`) | Each value is a 16-bit word (-32768 to 32767, or 0 to 65535). This is the default. |
+| `AS UWORD` | Each value is an unsigned 16-bit word from 0 to 65535. |
+| `AS LONG` | Each value is a signed 32-bit integer. |
 | `BYTE` (`B.`) | Each value is a byte (0 to 255). |
 | `ROM` | Place the data with the program code (see [Data in ROM](#data-in-rom-and-other-segments)). |
 | `[segment]` | Place the data in the named linker segment. |
@@ -637,16 +691,22 @@ state, for example at the start of a new game.
 
 | Data | Memory |
 | --- | --- |
-| Integer variable | 2 bytes in the variables area |
+| `WORD` or `UWORD` variable | 2 bytes in global storage or a function frame |
+| `LONG` variable | 4 bytes in global storage or a function frame |
 | Floating point variable | 6 bytes in the variables area |
-| String variable | 2 bytes in the variables area, plus 256 bytes of free memory after the first assignment |
+| String variable | 2 bytes in the variables area, plus 257 heap bytes after the first assignment |
 | Array (`DIM`) | 2 bytes in the variables area, plus the elements in free memory |
 | Word array element | 2 bytes |
+| Unsigned-word array element | 2 bytes |
+| Long array element | 4 bytes |
 | Byte array element | 1 byte |
 | Floating point array element | 6 bytes |
-| String array element | 2 bytes, plus 256 bytes after the first assignment to that element |
+| String array element | 2 bytes, plus 257 bytes after the first assignment to that element |
 | `DATA` array | the size of its values, in the program file |
+| Bounded `STRING(n)` | 2-byte descriptor plus `n + 2` fixed bytes |
+| `TEXT(n)` or `BLOB(n)` | 2-byte descriptor plus `n + 4` fixed bytes |
 
 `FRE()` returns the free memory in bytes (see [FRE()](05-expressions.md#fre)).
 [Chapter 20](20-performance-and-memory.md) explains how to plan the memory of
 a large program.
+

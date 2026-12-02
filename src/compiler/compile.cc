@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -20,8 +20,16 @@
 
 #include <cctype>
 #include "compile.h"
+#include <algorithm>
+#include <cstdint>
 #include <fstream>
+#include <functional>
+#include <iomanip>
 #include <iostream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <sstream>
 
 #include "codestat.h"
 #include "os.h"
@@ -394,6 +402,400 @@ static std::string read_source(const std::string &fname, std::vector<src_line> &
     return std::string();
 }
 
+// BASIC module interfaces are deliberately small, versioned JSON files.  The
+// compiler still parses the original source when importing a module so all
+// optimizers see one typed program, while the sibling object is hash-checked
+// and linked as the separately produced module artifact.
+struct module_info
+{
+    std::string name, target, source, object_hash, source_hash;
+    std::set<std::string> public_names;
+    std::vector<std::string> signatures, dependencies;
+};
+
+static std::string trim_copy(const std::string &s)
+{
+    auto a = s.find_first_not_of(" \t\r\n\x9b");
+    if(a == std::string::npos)
+        return std::string();
+    auto b = s.find_last_not_of(" \t\r\n\x9b");
+    return s.substr(a, b - a + 1);
+}
+
+static bool keyword_line(const std::string &line, const std::string &keyword,
+                         std::string *rest = nullptr)
+{
+    auto text = trim_copy(line);
+    auto upper = to_upper(text);
+    if(upper.compare(0, keyword.size(), keyword) ||
+       (text.size() > keyword.size() && text[keyword.size()] != ' ' &&
+        text[keyword.size()] != '\t'))
+        return false;
+    if(rest)
+        *rest = trim_copy(text.substr(keyword.size()));
+    return true;
+}
+
+static std::string first_ident(const std::string &text)
+{
+    size_t p = 0;
+    while(p < text.size() && (text[p] == ' ' || text[p] == '\t'))
+        p++;
+    size_t b = p;
+    while(p < text.size() &&
+          (std::isalnum((unsigned char)text[p]) || text[p] == '_' || text[p] == '$' ||
+           text[p] == '%' || text[p] == '&' || text[p] == '^' || text[p] == '#' ||
+           text[p] == '!'))
+        p++;
+    return text.substr(b, p - b);
+}
+
+static uint64_t fnv1a_bytes(std::istream &in)
+{
+    uint64_t hash = UINT64_C(1469598103934665603);
+    char data[4096];
+    while(in)
+    {
+        in.read(data, sizeof(data));
+        auto count = in.gcount();
+        for(std::streamsize i = 0; i < count; i++)
+        {
+            hash ^= (unsigned char)data[i];
+            hash *= UINT64_C(1099511628211);
+        }
+    }
+    return hash;
+}
+
+static std::string file_hash(const std::string &name)
+{
+    std::ifstream in(name, std::ios::binary);
+    if(!in)
+        return std::string();
+    auto value = fnv1a_bytes(in);
+    std::ostringstream out;
+    out << std::hex << std::setfill('0') << std::setw(16) << value;
+    return out.str();
+}
+
+static std::string json_quote(const std::string &s)
+{
+    std::string out = "\"";
+    for(unsigned char c : s)
+    {
+        if(c == '\\' || c == '"')
+            out += '\\', out += char(c);
+        else if(c == '\n')
+            out += "\\n";
+        else if(c >= 32)
+            out += char(c);
+    }
+    return out + "\"";
+}
+
+static std::string json_string_field(const std::string &json, const std::string &field)
+{
+    auto p = json.find("\"" + field + "\"");
+    if(p == std::string::npos || (p = json.find(':', p)) == std::string::npos ||
+       (p = json.find('"', p)) == std::string::npos)
+        return std::string();
+    std::string out;
+    for(++p; p < json.size(); p++)
+    {
+        if(json[p] == '"')
+            break;
+        if(json[p] == '\\' && p + 1 < json.size())
+            p++;
+        out += json[p];
+    }
+    return out;
+}
+
+static std::vector<std::string> json_string_array(const std::string &json,
+                                                   const std::string &field)
+{
+    std::vector<std::string> out;
+    auto p = json.find("\"" + field + "\"");
+    if(p == std::string::npos || (p = json.find('[', p)) == std::string::npos)
+        return out;
+    auto end = json.find(']', ++p);
+    while(p < end)
+    {
+        p = json.find('"', p);
+        if(p == std::string::npos || p >= end)
+            break;
+        std::string value;
+        for(++p; p < end && json[p] != '"'; p++)
+        {
+            if(json[p] == '\\' && p + 1 < end)
+                p++;
+            value += json[p];
+        }
+        out.push_back(value);
+        if(p < end)
+            p++;
+    }
+    return out;
+}
+
+static std::string read_interface(const std::string &name, module_info &info)
+{
+    std::ifstream in(name, std::ios::binary);
+    if(!in)
+        return "can't open module interface '" + name + "'";
+    std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if(json.find("\"schema_version\": 1") == std::string::npos ||
+       json.find("\"compiler_abi\": 1") == std::string::npos)
+        return "module interface '" + name + "' has an unsupported schema or ABI";
+    info.name = json_string_field(json, "module");
+    info.target = json_string_field(json, "target");
+    info.source = json_string_field(json, "source");
+    info.object_hash = json_string_field(json, "object_hash");
+    info.source_hash = json_string_field(json, "source_hash");
+    info.signatures = json_string_array(json, "signatures");
+    info.dependencies = json_string_array(json, "dependencies");
+    for(auto &member : json_string_array(json, "public"))
+        info.public_names.insert(to_upper(member));
+    if(info.name.empty() || info.source.empty() || info.object_hash.empty())
+        return "module interface '" + name + "' is incomplete";
+    return std::string();
+}
+
+static bool parse_import(const std::string &line, std::string &name, std::string &alias)
+{
+    std::string rest;
+    if(!keyword_line(line, "IMPORT", &rest))
+        return false;
+    name = first_ident(rest);
+    alias = name;
+    auto p = rest.find_first_of(" \t");
+    if(p != std::string::npos)
+    {
+        auto tail = trim_copy(rest.substr(p));
+        std::string as_rest;
+        if(keyword_line(tail, "AS", &as_rest))
+            alias = first_ident(as_rest);
+    }
+    return !name.empty() && !alias.empty();
+}
+
+static std::string rewrite_qualified(const std::string &line,
+    const std::map<std::string, module_info> &aliases, std::string &error)
+{
+    std::string out;
+    bool in_string = false;
+    for(size_t p = 0; p < line.size();)
+    {
+        char c = line[p];
+        if(c == '"')
+        {
+            in_string = !in_string;
+            out += c;
+            p++;
+            continue;
+        }
+        if(!in_string && c == '\'')
+        {
+            out += line.substr(p);
+            break;
+        }
+        if(!in_string && (std::isalpha((unsigned char)c) || c == '_'))
+        {
+            size_t b = p++;
+            while(p < line.size() &&
+                  (std::isalnum((unsigned char)line[p]) || line[p] == '_'))
+                p++;
+            auto qualifier = line.substr(b, p - b);
+            if(p < line.size() && line[p] == '.' && p + 1 < line.size())
+            {
+                size_t mb = ++p;
+                while(p < line.size() &&
+                      (std::isalnum((unsigned char)line[p]) || line[p] == '_' ||
+                       line[p] == '$' || line[p] == '%' || line[p] == '&' ||
+                       line[p] == '^' || line[p] == '#' || line[p] == '!'))
+                    p++;
+                auto member = line.substr(mb, p - mb);
+                auto found = aliases.find(to_upper(qualifier));
+                if(found != aliases.end())
+                {
+                    if(!found->second.public_names.count(to_upper(member)))
+                    {
+                        error = "module '" + found->second.name + "' has no public member '" +
+                                member + "'";
+                        return std::string();
+                    }
+                    out += found->second.name + "0" + member;
+                    continue;
+                }
+                out += qualifier + "." + member;
+                continue;
+            }
+            out += qualifier;
+            continue;
+        }
+        out += c;
+        p++;
+    }
+    return out;
+}
+
+static std::string prefix_members(const std::string &line, const std::string &module,
+                                  const std::set<std::string> &members)
+{
+    std::string out;
+    bool in_string = false;
+    for(size_t p = 0; p < line.size();)
+    {
+        char c = line[p];
+        if(c == '"')
+            in_string = !in_string;
+        if(!in_string && c == '\'')
+        {
+            out += line.substr(p);
+            break;
+        }
+        if(!in_string && (std::isalpha((unsigned char)c) || c == '_'))
+        {
+            size_t b = p++;
+            while(p < line.size() &&
+                  (std::isalnum((unsigned char)line[p]) || line[p] == '_' ||
+                   line[p] == '$' || line[p] == '%' || line[p] == '&' || line[p] == '^' ||
+                   line[p] == '#' || line[p] == '!'))
+                p++;
+            auto ident = line.substr(b, p - b);
+            if((b == 0 || line[b - 1] != '@') && members.count(to_upper(ident)))
+                out += module + "0" + ident;
+            else
+                out += ident;
+            continue;
+        }
+        out += c;
+        p++;
+    }
+    return out;
+}
+
+static std::string analyze_module(std::vector<src_line> &src, module_info &info,
+                                  bool transform,
+                                  const std::map<std::string, module_info> &aliases)
+{
+    bool header = false, ended = false;
+    int function_depth = 0;
+    std::set<std::string> members;
+    std::vector<bool> public_line(src.size(), false);
+    for(size_t i = 0; i < src.size(); i++)
+    {
+        auto text = trim_copy(src[i].text);
+        if(text.empty() || text[0] == '\'')
+            continue;
+        std::string rest;
+        if(!header)
+        {
+            if(!keyword_line(text, "MODULE", &rest) || first_ident(rest).empty())
+                return src[i].file + ":" + std::to_string(src[i].line) +
+                       ": module source must begin with MODULE name";
+            info.name = first_ident(rest);
+            header = true;
+            continue;
+        }
+        if(keyword_line(text, "ENDMODULE"))
+        {
+            if(function_depth)
+                return src[i].file + ":" + std::to_string(src[i].line) +
+                       ": ENDMODULE inside FUNC";
+            ended = true;
+            continue;
+        }
+        if(ended)
+            return src[i].file + ":" + std::to_string(src[i].line) +
+                   ": statements after ENDMODULE are not allowed";
+        if(keyword_line(text, "ENDFUNC"))
+        {
+            if(function_depth)
+                function_depth--;
+            continue;
+        }
+        bool is_public = keyword_line(text, "PUBLIC", &rest);
+        auto decl = is_public ? rest : text;
+        std::string after;
+        if(keyword_line(decl, "FUNC", &after))
+        {
+            auto name = first_ident(after);
+            if(name.empty())
+                return "invalid FUNC declaration in module '" + info.name + "'";
+            members.insert(to_upper(name));
+            if(is_public)
+            {
+                info.public_names.insert(to_upper(name));
+                info.signatures.push_back(decl);
+                public_line[i] = true;
+            }
+            function_depth++;
+        }
+        else if(!function_depth && keyword_line(decl, "DIM", &after))
+        {
+            auto name = first_ident(after);
+            if(name.empty())
+                return "invalid DIM declaration in module '" + info.name + "'";
+            members.insert(to_upper(name));
+            if(is_public)
+            {
+                info.public_names.insert(to_upper(name));
+                info.signatures.push_back(decl);
+                public_line[i] = true;
+            }
+        }
+        else if(!function_depth && keyword_line(decl, "DECLARE NATIVE FUNC", &after))
+        {
+            auto name = first_ident(after);
+            members.insert(to_upper(name));
+            if(is_public)
+            {
+                info.public_names.insert(to_upper(name));
+                info.signatures.push_back(decl);
+                public_line[i] = true;
+            }
+        }
+        else if(!function_depth)
+        {
+            std::string import_name, import_alias;
+            if(parse_import(text, import_name, import_alias))
+                info.dependencies.push_back(import_name);
+            else
+                return src[i].file + ":" + std::to_string(src[i].line) +
+                       ": modules cannot contain top-level executable statements";
+        }
+    }
+    if(!header || !ended)
+        return "module source is missing ENDMODULE";
+    if(!transform)
+        return std::string();
+    for(size_t i = 0; i < src.size(); i++)
+    {
+        auto text = trim_copy(src[i].text);
+        if(keyword_line(text, "MODULE") || keyword_line(text, "ENDMODULE"))
+        {
+            src[i].text = "\n";
+            continue;
+        }
+        std::string import_name, import_alias;
+        if(parse_import(text, import_name, import_alias))
+        {
+            src[i].text = "\n";
+            continue;
+        }
+        std::string rest;
+        if(keyword_line(text, "PUBLIC", &rest))
+            src[i].text = rest + "\n";
+        std::string error;
+        src[i].text = rewrite_qualified(src[i].text, aliases, error);
+        if(!error.empty())
+            return src[i].file + ":" + std::to_string(src[i].line) + ": " + error;
+        src[i].text = prefix_members(src[i].text, info.name, members);
+    }
+    return std::string();
+}
+
 // Splits a line in statements, skipping strings and comments
 static std::vector<std::string> split_statements(const std::string &line)
 {
@@ -472,12 +874,33 @@ static size_t func_header(const std::string &line)
     return p + 4;
 }
 
+// Returns the position after DECLARE for a native declaration line.
+static size_t native_decl_header(const std::string &line)
+{
+    size_t p = line.find_first_not_of(" \t");
+    if(p == std::string::npos || to_upper(line.substr(p, 7)) != "DECLARE")
+        return 0;
+    if(p + 7 >= line.size() || (line[p + 7] != ' ' && line[p + 7] != '\t'))
+        return 0;
+    return p + 7;
+}
+
 // Pre-scan: registers all FUNC signatures, so calls can appear before the
 // definition.
 static std::string prescan_funcs(parse &s, const std::vector<src_line> &src)
 {
     for(size_t i = 0; i < src.size(); i++)
     {
+        auto native_pos = native_decl_header(src[i].text);
+        if(native_pos)
+        {
+            s.new_line(src[i].text, i + 1);
+            s.pos = native_pos;
+            auto err = exb_register_native(s, src[i].line);
+            if(err.size())
+                return src[i].file + ":" + std::to_string(src[i].line) + ": " + err;
+            continue;
+        }
         auto pos = func_header(src[i].text);
         if(!pos)
             continue;
@@ -501,10 +924,320 @@ static std::string prescan_funcs(parse &s, const std::vector<src_line> &src)
     return std::string();
 }
 
+static bool interface_func_returns_value(const std::string &signature)
+{
+    auto open = signature.find('(');
+    auto close = signature.rfind(')');
+    auto name = open == std::string::npos ? signature : signature.substr(0, open);
+    if(name.find_first_of("$%&^") != std::string::npos)
+        return true;
+    if(close != std::string::npos &&
+       signature.find_first_not_of(" \t\r\n", close + 1) != std::string::npos)
+        return true;
+    return false;
+}
+
+static std::string prescan_imported_funcs(parse &s,
+                                          const std::vector<std::string> &signatures)
+{
+    for(const auto &signature : signatures)
+    {
+        auto pos = func_header(signature);
+        if(!pos)
+            return "invalid FUNC signature in module interface: " + signature;
+        s.new_line(signature + "\n", 0);
+        s.pos = pos;
+        auto error = exb_register_func(s, 0, interface_func_returns_value(signature));
+        if(!error.empty())
+            return error;
+    }
+    return std::string();
+}
+
+bool compiler::has_parsed_program(const std::string &input_filename) const
+{
+    return parsed_program && parsed_program_input == input_filename;
+}
+
+static std::string find_module_interface(const std::string &name, const std::string &from,
+                                         const std::vector<std::string> &paths)
+{
+    std::vector<std::string> search{from};
+    search.insert(search.end(), paths.begin(), paths.end());
+    return os::search_path(search, name + ".exi");
+}
+
+static std::string detect_module_source_cycle(const module_info &root,
+                                              const std::string &root_file,
+                                              const std::vector<std::string> &include_dirs)
+{
+    std::set<std::string> visiting, visited;
+    std::function<std::string(const module_info &, const std::string &)> walk;
+    walk = [&](const module_info &info, const std::string &file) -> std::string {
+        auto key = to_upper(info.name);
+        if(visiting.count(key))
+            return "circular module import involving '" + info.name + "'";
+        if(visited.count(key))
+            return std::string();
+        visiting.insert(key);
+        for(const auto &dependency_name : info.dependencies)
+        {
+            std::vector<std::string> search{os::dir_name(file)};
+            search.insert(search.end(), include_dirs.begin(), include_dirs.end());
+            auto dependency_file = os::search_path(search, dependency_name + ".bas");
+            if(dependency_file.empty())
+                continue;
+            std::vector<src_line> dependency_source;
+            std::vector<std::string> stack;
+            auto error = read_source(dependency_file, dependency_source, stack, include_dirs);
+            if(!error.empty())
+                return error;
+            module_info dependency;
+            error = analyze_module(dependency_source, dependency, false, {});
+            if(!error.empty())
+                return error;
+            if(to_upper(dependency.name) != to_upper(dependency_name))
+                return "module source '" + dependency_file + "' declares module '" +
+                       dependency.name + "', not '" + dependency_name + "'";
+            error = walk(dependency, dependency_file);
+            if(!error.empty())
+                return error;
+        }
+        visiting.erase(key);
+        visited.insert(key);
+        return std::string();
+    };
+    return walk(root, root_file);
+}
+
+static std::string mangle_module_signature(const module_info &info,
+                                           const std::string &signature)
+{
+    auto upper = to_upper(signature);
+    size_t p = std::string::npos;
+    if(upper.compare(0, 4, "FUNC") == 0)
+        p = 4;
+    else if(upper.compare(0, 3, "DIM") == 0)
+        p = 3;
+    else if(upper.compare(0, 19, "DECLARE NATIVE FUNC") == 0)
+        p = 19;
+    if(p == std::string::npos)
+        return signature;
+    while(p < signature.size() && (signature[p] == ' ' || signature[p] == '\t'))
+        p++;
+    auto name = first_ident(signature.substr(p));
+    return signature.substr(0, p) + info.name + "0" + name +
+           signature.substr(p + name.size());
+}
+
+static std::string expand_modules(std::vector<src_line> &main_source,
+                                  const std::string &main_file,
+                                  const std::vector<std::string> &include_dirs,
+                                  const std::string &target,
+                                  std::vector<std::string> &module_objects,
+                                  std::vector<compiler::debug_module> &debug_modules,
+                                  std::vector<std::string> &function_signatures,
+                                  std::vector<std::string> &function_names,
+                                  std::vector<std::string> &global_names)
+{
+    std::vector<src_line> declarations;
+    std::set<std::string> loaded, visiting;
+    std::map<std::string, module_info> main_aliases;
+
+    std::function<std::string(const std::string &, const std::string &, module_info &)> load;
+    load = [&](const std::string &requested, const std::string &from, module_info &result) {
+        auto interface_name = find_module_interface(requested, from, include_dirs);
+        if(interface_name.empty())
+            return "module interface '" + requested + ".exi' not found";
+        module_info info;
+        auto error = read_interface(interface_name, info);
+        if(!error.empty())
+            return error;
+        if(to_upper(info.name) != to_upper(requested))
+            return "module interface '" + interface_name + "' declares module '" + info.name +
+                   "', not '" + requested + "'";
+        if(!target.empty() && info.target != target)
+            return "module '" + info.name + "' targets '" + info.target +
+                   "', but this compilation targets '" + target + "'";
+        auto key = to_upper(info.name);
+        if(visiting.count(key))
+            return "circular module import involving '" + info.name + "'";
+        if(loaded.count(key))
+        {
+            result = info;
+            return std::string();
+        }
+        auto object_name = os::add_extension(interface_name, ".o");
+        if(file_hash(object_name) != info.object_hash)
+            return "module object '" + object_name + "' does not match its interface";
+        if(std::find(module_objects.begin(), module_objects.end(), object_name) ==
+           module_objects.end())
+            module_objects.push_back(object_name);
+        visiting.insert(key);
+        for(const auto &dependency_name : info.dependencies)
+        {
+            module_info dependency;
+            error = load(dependency_name, os::dir_name(interface_name), dependency);
+            if(!error.empty())
+                return error;
+        }
+        auto source_name = info.source;
+        if(!os::path_absolute(source_name))
+            source_name = os::full_path(os::dir_name(interface_name), source_name);
+        auto current_source_hash = file_hash(source_name);
+        if(!current_source_hash.empty() && current_source_hash != info.source_hash)
+            return "module source '" + source_name + "' changed after its interface was built";
+
+        for(const auto &signature : info.signatures)
+        {
+            auto mangled = mangle_module_signature(info, signature);
+            std::string rest;
+            if(keyword_line(mangled, "FUNC", &rest))
+            {
+                function_signatures.push_back(mangled);
+                function_names.push_back(to_upper(first_ident(rest)));
+            }
+            else if(keyword_line(mangled, "DIM", &rest))
+            {
+                global_names.push_back(to_upper(first_ident(rest)));
+                declarations.push_back({mangled + "\n", interface_name, 0, 1});
+            }
+            else if(keyword_line(mangled, "DECLARE NATIVE FUNC"))
+                declarations.push_back({mangled + "\n", interface_name, 0, 1});
+        }
+        visiting.erase(key);
+        loaded.insert(key);
+        compiler::debug_module debug{info.name, info.target, object_name, {}};
+        for(const auto &member : info.public_names)
+            debug.public_members.push_back(member);
+        debug_modules.push_back(debug);
+        result = info;
+        return std::string();
+    };
+
+    for(auto &line : main_source)
+    {
+        std::string name, alias;
+        if(!parse_import(line.text, name, alias))
+            continue;
+        module_info info;
+        auto error = load(name, os::dir_name(main_file), info);
+        if(!error.empty())
+            return line.file + ":" + std::to_string(line.line) + ": " + error;
+        auto key = to_upper(alias);
+        if(main_aliases.count(key))
+            return line.file + ":" + std::to_string(line.line) +
+                   ": duplicate module alias '" + alias + "'";
+        main_aliases[key] = info;
+        line.text = "\n";
+    }
+    for(auto &line : main_source)
+    {
+        std::string error;
+        line.text = rewrite_qualified(line.text, main_aliases, error);
+        if(!error.empty())
+            return line.file + ":" + std::to_string(line.line) + ": " + error;
+    }
+    main_source.insert(main_source.begin(), declarations.begin(), declarations.end());
+    return std::string();
+}
+
+int compiler::compile_module(std::string input_filename, std::string object_filename,
+                             std::string interface_filename, const syntax::sm_list &sl)
+{
+    std::vector<src_line> source;
+    std::vector<std::string> stack;
+    auto error = read_source(input_filename, source, stack, include_dirs);
+    if(!error.empty())
+        return show_error(error);
+    module_info info;
+    error = analyze_module(source, info, false, {});
+    if(!error.empty())
+        return show_error(error);
+    error = detect_module_source_cycle(info, input_filename, include_dirs);
+    if(!error.empty())
+        return show_error(error);
+
+    auto asm_name = os::add_extension(object_filename, ".asm");
+    module_objects.clear();
+    debug_modules.clear();
+    imported_function_signatures.clear();
+    imported_function_names.clear();
+    imported_global_names.clear();
+    error = expand_modules(source, input_filename, include_dirs, module_target, module_objects,
+                           debug_modules, imported_function_signatures,
+                           imported_function_names, imported_global_names);
+    if(!error.empty())
+        return show_error(error);
+    module_info transformed;
+    error = analyze_module(source, transformed, true, {});
+    if(!error.empty())
+        return show_error(error);
+
+    auto temp_source = object_filename + ".module.bas";
+    {
+        std::ofstream temp(temp_source, std::ios::binary);
+        if(!temp)
+            return show_error("can't create temporary module source '" + temp_source + "'");
+        for(const auto &line : source)
+            temp << line.text;
+    }
+    auto old_module_mode = module_object_mode;
+    auto old_suppress = suppress_module_expansion;
+    auto old_name = module_object_name;
+    auto old_show_text = show_text;
+    module_object_mode = true;
+    suppress_module_expansion = true;
+    module_object_name = info.name;
+    show_text = false;
+    parsed_program.reset();
+    parsed_program_input.clear();
+    auto compile_status = compile_file(temp_source, asm_name, sl, std::string());
+    module_object_mode = old_module_mode;
+    suppress_module_expansion = old_suppress;
+    module_object_name = old_name;
+    show_text = old_show_text;
+    parsed_program.reset();
+    parsed_program_input.clear();
+    os::remove_file(temp_source);
+    if(compile_status)
+        return compile_status;
+
+    std::vector<std::string> args{"ca65", "-I", os::compiler_path("asminc"),
+                                  "-o", object_filename, asm_name};
+    if(os::prog_exec("ca65", args))
+        return show_error("unable to assemble module object '" + object_filename + "'");
+    auto object_hash = file_hash(object_filename);
+    auto source_hash = file_hash(input_filename);
+    auto source_path = os::absolute_path(input_filename);
+    std::ofstream out(interface_filename);
+    if(!out)
+        return show_error("can't open module interface '" + interface_filename + "'");
+    out << "{\n  \"schema_version\": 1,\n  \"compiler_abi\": 1,\n"
+           "  \"native_abi_version\": 1,\n"
+           "  \"module\": " << json_quote(info.name) << ",\n"
+           "  \"target\": " << json_quote(module_target) << ",\n"
+           "  \"source\": " << json_quote(source_path) << ",\n"
+           "  \"source_hash\": " << json_quote(source_hash) << ",\n"
+           "  \"object_hash\": " << json_quote(object_hash) << ",\n  \"public\": [";
+    size_t n = 0;
+    for(auto &member : info.public_names)
+        out << (n++ ? ", " : "") << json_quote(member);
+    out << "],\n  \"signatures\": [";
+    for(size_t i = 0; i < info.signatures.size(); i++)
+        out << (i ? ", " : "") << json_quote(info.signatures[i]);
+    out << "],\n  \"dependencies\": [";
+    for(size_t i = 0; i < info.dependencies.size(); i++)
+        out << (i ? ", " : "") << json_quote(info.dependencies[i]);
+    out << "]\n}\n";
+    return 0;
+}
+
 int compiler::compile_file(std::string iname, std::string output_filename,
                            const syntax::sm_list &sl, std::string listing_filename)
 {
     std::ofstream ofile, lstfile;
+    const bool reuse_parse = has_parsed_program(iname);
 
     // Read the full source, expanding INCLUDE files
     std::vector<src_line> src;
@@ -513,13 +1246,26 @@ int compiler::compile_file(std::string iname, std::string output_filename,
         auto err = read_source(iname, src, stack, include_dirs);
         if(err.size())
             return show_error(err);
+        if(!suppress_module_expansion)
+        {
+            module_objects.clear();
+            debug_modules.clear();
+            imported_function_signatures.clear();
+            imported_function_names.clear();
+            imported_global_names.clear();
+            err = expand_modules(src, iname, include_dirs, module_target, module_objects,
+                                 debug_modules, imported_function_signatures,
+                                 imported_function_names, imported_global_names);
+            if(err.size())
+                return show_error(err);
+        }
     }
 
     ofile.open(output_filename);
     if(!ofile.is_open())
         return show_error("can't open output file '" + output_filename + "'");
 
-    if(show_text)
+    if(show_text && !reuse_parse)
     {
         lstfile.open(listing_filename);
         if(!lstfile.is_open())
@@ -527,31 +1273,62 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     }
 
     parse s(do_debug);
-    s.set_input_file(iname);
-
-    // Register FUNC definitions
+    if(reuse_parse)
     {
-        auto err = prescan_funcs(s, src);
-        if(err.size())
-        {
-            std::cerr << err << "\n";
-            return 1;
-        }
+        s = *parsed_program;
+        s.code = &s.blocks[std::string()];
     }
-
+    debug_variables.clear();
+    debug_frames.clear();
+    debug_fixed_buffers.clear();
+    debug_native_declarations.clear();
     int ln = 1;
-    std::string list_prog;
-    for(auto &sl_line : src)
+    if(!reuse_parse)
     {
-        try
+        s.set_input_file(iname);
+        debug_source_files.clear();
+        debug_source_lines.clear();
+        std::set<std::string> debug_files_seen;
+        int generated_line = 1;
+        for(const auto &line : src)
         {
-            if(do_debug)
-                std::cout << sl_line.file << ": parsing line " << sl_line.line << "\n";
-            parse_line(sl_line.text, ln, s, show_text, short_text, sl, list_prog, lstfile);
-            ln += sl_line.nlines;
+            if(debug_files_seen.insert(line.file).second)
+                debug_source_files.push_back(line.file);
+            debug_source_lines.push_back(
+                {generated_line, line.file, line.line, 1, int(line.text.size()) + 1});
+            generated_line += line.nlines;
         }
-        catch(parse_error &e)
+
         {
+            auto err = prescan_imported_funcs(s, imported_function_signatures);
+            if(err.size())
+            {
+                std::cerr << err << "\n";
+                return 1;
+            }
+        }
+
+        {
+            auto err = prescan_funcs(s, src);
+            if(err.size())
+            {
+                std::cerr << err << "\n";
+                return 1;
+            }
+        }
+
+        std::string list_prog;
+        for(auto &sl_line : src)
+        {
+            try
+            {
+                if(do_debug)
+                    std::cout << sl_line.file << ": parsing line " << sl_line.line << "\n";
+                parse_line(sl_line.text, ln, s, show_text, short_text, sl, list_prog, lstfile);
+                ln += sl_line.nlines;
+            }
+            catch(parse_error &e)
+            {
             // Get start/end of current line, removing last EOL
             size_t min = 0, max = s.str.length();
             if(max && s.str[max - 1] == '\n')
@@ -580,93 +1357,108 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                 std::cerr << "-";
             std::cerr << "^\n";
 
+                return 1;
+            }
+        }
+        if(do_debug)
+        {
+            std::cout << "parse end:\n";
+            std::cout << "MAX LEVEL: " << s.maxlvl << "\n";
+        }
+
+        // Show short line
+        if(short_text && list_prog.size())
+            lstfile << list_prog << '\x9B';
+
+        // Check unclosed loops, reporting the file and line where they start
+        if(s.jumps.size())
+        {
+            auto j = s.jumps.back();
+            for(auto i = s.jumps.rbegin(); i != s.jumps.rend(); ++i)
+                if(i->type != LT_EXIT)
+                {
+                    j = *i;
+                    break;
+                }
+            std::string where = iname + ":" + std::to_string(ln);
+            int start = 1;
+            for(auto &sl_line : src)
+            {
+                if(j.linenum >= start && j.linenum < start + sl_line.nlines)
+                {
+                    where = sl_line.file + ":" +
+                            std::to_string(sl_line.line + j.linenum - start);
+                    break;
+                }
+                start += sl_line.nlines;
+            }
+            if(j.type == LT_EXIT)
+                std::cerr << where << ": EXIT without loop\n";
+            else
+                std::cerr << where << ": unclosed " << get_loop_name(j.type) << "\n";
             return 1;
         }
-    }
-    if(do_debug)
-    {
-        std::cout << "parse end:\n";
-        std::cout << "MAX LEVEL: " << s.maxlvl << "\n";
-    }
 
-    // Show short line
-    if(short_text && list_prog.size())
-        lstfile << list_prog << '\x9B';
-
-    // Check unclosed loops, reporting the file and line where they start
-    if(s.jumps.size())
-    {
-        auto j = s.jumps.back();
-        for(auto i = s.jumps.rbegin(); i != s.jumps.rend(); ++i)
-            if(i->type != LT_EXIT)
-            {
-                j = *i;
-                break;
-            }
-        std::string where = iname + ":" + std::to_string(ln);
-        int start = 1;
-        for(auto &sl_line : src)
+        if(module_object_mode)
+            s.blocks[std::string()].clear();
+        s.emit_tok("TOK_END");
+        // Resolve FUNC frame markers.
         {
-            if(j.linenum >= start && j.linenum < start + sl_line.nlines)
+            auto err = exb_finalize(s, s.full_code());
+            if(err.size())
             {
-                where = sl_line.file + ":" + std::to_string(sl_line.line + j.linenum - start);
-                break;
+                std::cerr << iname << ": " << err << "\n";
+                return 1;
             }
-            start += sl_line.nlines;
         }
-        if(j.type == LT_EXIT)
-            std::cerr << where << ": EXIT without loop\n";
-        else
-            std::cerr << where << ": unclosed " << get_loop_name(j.type) << "\n";
-        return 1;
-    }
-
-
-    s.emit_tok("TOK_END");
-    // Resolve FUNC recursion support
-    {
-        auto err = exb_finalize(s, s.full_code());
-        if(err.size())
+        // Programs that use floating point must initialize it first
         {
-            std::cerr << iname << ": " << err << "\n";
-            return 1;
-        }
-    }
-    // Programs that use floating point must initialize it first
-    {
-        auto &code = s.full_code();
-        bool fp = false;
-        for(auto &c : code)
-            if(c.is_tok())
+            auto &code = s.full_code();
+            bool fp = false;
+            for(auto &c : code)
+                if(c.is_tok())
+                {
+                    auto t = c.get_tok();
+                    if(t.compare(0, 7, "TOK_FP_") == 0 || t == "TOK_FLOAT" ||
+                       t == "TOK_INT_FP" || t == "TOK_MUL6")
+                        fp = true;
+                }
+            if(fp)
             {
-                auto t = c.get_tok();
-                if(t.compare(0, 7, "TOK_FP_") == 0 || t == "TOK_FLOAT" ||
-                   t == "TOK_INT_FP" || t == "TOK_MUL6")
-                    fp = true;
-            }
-        if(fp)
-        {
-            code.insert(code.begin(), codew::ctok("TOK_FP_INIT", 0));
+                code.insert(code.begin(), codew::ctok("TOK_FP_INIT", 0));
             // The integer to string conversion (INT_STR, UINT_STR) uses the
             // same OS routines as the floating point one: with floating
             // point, convert to floating point and use FP_STR, instead of
             // linking a second copy of them.
-            for(size_t i = 0; i < code.size(); i++)
-                if(code[i].is_tok() &&
-                   (code[i].get_tok() == "TOK_INT_STR" || code[i].get_tok() == "TOK_UINT_STR"))
-                {
-                    int ln = code[i].linenum();
-                    code[i] = codew::ctok(code[i].get_tok() == "TOK_INT_STR" ? "TOK_INT_FP"
-                                                                            : "TOK_UINT_FP",
-                                          ln);
-                    code.insert(code.begin() + i + 1, codew::ctok("TOK_FP_STR", ln));
-                    i++;
-                }
+                for(size_t i = 0; i < code.size(); i++)
+                    if(code[i].is_tok() &&
+                       (code[i].get_tok() == "TOK_INT_STR" ||
+                        code[i].get_tok() == "TOK_UINT_STR"))
+                    {
+                        int line = code[i].linenum();
+                        code[i] = codew::ctok(code[i].get_tok() == "TOK_INT_STR"
+                                                  ? "TOK_INT_FP"
+                                                  : "TOK_UINT_FP",
+                                              line);
+                        code.insert(code.begin() + i + 1, codew::ctok("TOK_FP_STR", line));
+                        i++;
+                    }
+            }
         }
+        parsed_program = std::make_shared<parse>(s);
+        parsed_program->code = &parsed_program->blocks[std::string()];
+        parsed_program_input = iname;
     }
     // Optimize
     if(optimize)
-        do_peephole(s.full_code(), extended);
+    {
+        std::set<std::string> entry_labels;
+        if(module_object_mode)
+            for(const auto &function : s.funcs)
+                if(function.second.defined)
+                    entry_labels.insert(s.label_prefix + function.first);
+        do_peephole(s.full_code(), extended, entry_labels);
+    }
     // Statistics
     if(show_stats)
         do_opstat(s.full_code());
@@ -701,68 +1493,251 @@ int compiler::compile_file(std::string iname, std::string output_filename,
 
     // Export common symbols and include atari defs
     ofile << "\n"
-             "; Exported symbols\n"
-             "\t.export bytecode_start\n"
-             "\n\t.include \"target.inc\"\n\n";
+             "; Exported symbols\n";
+    if(!module_object_mode)
+        ofile << "\t.export bytecode_start\n";
+    ofile << "\n\t.include \"target.inc\"\n\n";
 
     // Write tokens
     ofile << "; TOKENS:\n";
     for(auto &i : s.used_tokens())
+    {
         ofile << "\t.importzp\t" << i << "\n";
+        // The archiver's index in older bundled toolchains can omit newly
+        // added zero-page exports. A normal EXE_* import also selects the
+        // runtime module; the JUMPTAB reference then resolves the token.
+        if(i == "TOK_TEXT_COPY" || i == "TOK_TEXT_COPY_STR" ||
+           i == "TOK_TEXT_CAT" || i == "TOK_TEXT_CAT_STR" ||
+           i == "TOK_TEXT_SLICE" || i == "TOK_TEXT_TO_STRING")
+            ofile << "\t.forceimport\tEXE_COPY_STR\n";
+        else if(i == "TOK_PRINT_TEXT")
+            ofile << "\t.forceimport\tEXE_PRINT_STR\n";
+        else if(i == "TOK_TEXT_CMP")
+            ofile << "\t.forceimport\tEXE_CMP_STR\n";
+    }
     if(native_code)
         ofile << "; Native code\n"
                  "\t.importzp\tsptr, saddr, cptr, next_instruction, tmp1, tmp2, tmp3, nat_stk\n"
                  "\t.import\tstack_l, stack_h\n";
     for(auto &h : native_helpers)
         ofile << "\t.import\t" << h << "\n";
+    for(const auto &name : imported_function_names)
+        ofile << "\t.import\t" << s.label_prefix << name << "\n";
     ofile << ";-----------------------------\n"
-             "; Macro to get variable ID from name\n"
+             "; Macro to emit a relocatable variable address\n"
              ".macro makevar sym\n"
-             "\t.byte <((sym - (EXB_VARS & $FF00))/2)\n"
+             "\t.word sym\n"
              ".endmacro\n"
              "; Variables\n";
     // Create a map to reorder variables by number:
     auto vlist = std::map<int, std::string>();
+    std::set<std::string> frame_locals;
+    for(const auto &function : s.funcs)
+        frame_locals.insert(function.second.locals.begin(), function.second.locals.end());
+    std::set<std::string> external_keys;
+    for(const auto &name : imported_global_names)
+    {
+        auto typed = s.typed_vars.find(name);
+        if(typed != s.typed_vars.end())
+            external_keys.insert(typed->second);
+        else if(s.vars.count(name))
+            external_keys.insert(name);
+    }
+    for(const auto &key : external_keys)
+    {
+        ofile << "\t.import\t" << var_symbol(key) << "\n";
+        if(s.bounded_buffers.count(key))
+            ofile << "\t.import\t" << var_symbol(key) << "_buffer\n";
+    }
     int vars_size = 0;
     for(auto &v : s.vars)
-        if(!v.first.empty() && v.first[0] != '-')
+        if(!v.first.empty() && v.first[0] != '-' && !frame_locals.count(v.first) &&
+           !external_keys.count(v.first))
         {
             vlist.emplace(v.second, v.first);
             vars_size += get_vt_size(VarType(v.second & 0xFF));
+            std::string scope = "global";
+            std::string name = v.first;
+            if(name[0] == '0')
+            {
+                auto split = name.find('_');
+                auto length = std::stoul(name.substr(1, split - 1));
+                scope = name.substr(split + 1, length);
+                name = name.substr(split + 1 + length + 1);
+            }
+            auto type = VarType(v.second & 0xFF);
+            if(name != "0F")
+                debug_variables.push_back(
+                    {name, scope, get_vt_name(type), var_symbol(v.first), get_vt_size(type)});
         }
-    // The variables are addressed as "page + 2 * number", with numbers up to
-    // 255.  They go in the page of the interpreter jump table, after it, if
-    // they fit (segment "HEAP"), else in their own page (segment "HEAPA").
-    // The jump table has two bytes per instruction used, and a few more for
-    // the runtime.
-    if(vars_size > 512)
-        return show_error(iname + ": too many variables, they use " + std::to_string(vars_size) +
-                          " bytes and the limit is 512 (integer and string variables use 2 "
-                          "bytes, floating point 6); use arrays for big tables");
-    int jumptab_size = 2 * (int(s.used_tokens().size()) + 8);
-    ofile << "\t.export EXB_VARS, EXB_VARS_END, EXB_FREE\n"
-          << "\t.segment \"" << (jumptab_size + vars_size <= 510 ? "HEAP" : "HEAPA") << "\"\n"
-          << "EXB_VARS:\n";
+    for(const auto &function : s.funcs)
+    {
+        if(!function.second.defined)
+            continue;
+        debug_frame frame;
+        frame.routine = function.first;
+        frame.size = function.second.frame_size;
+        for(const auto &key : function.second.locals)
+        {
+            auto found = s.vars.find(key);
+            if(found == s.vars.end())
+                continue;
+            auto type = VarType(found->second & 0xFF);
+            auto bounded = s.bounded_buffers.find(key);
+            int size = bounded != s.bounded_buffers.end()
+                           ? int(bounded->second.capacity) +
+                                 (bounded->second.type == VT_STRING ? 4 : 6)
+                           : type == VT_STRING && !function.second.reference_locals.count(key)
+                                 ? 259
+                                 : get_vt_size(type);
+            auto split = key.find('_');
+            auto length = split == key.npos ? 0 : std::stoul(key.substr(1, split - 1));
+            auto name = split == key.npos ? key : key.substr(split + 1 + length + 1);
+            auto declared_name = name;
+            if(!declared_name.empty() &&
+               (declared_name.back() == '$' || declared_name.back() == '%' ||
+                declared_name.back() == '^' || declared_name.back() == '&' ||
+                declared_name.back() == '#' || declared_name.back() == '!'))
+                declared_name.pop_back();
+            bool hidden_temp = name.size() > 1 && name.back() == 'T';
+            for(size_t i = 0; hidden_temp && i + 1 < name.size(); i++)
+                hidden_temp = std::isdigit((unsigned char)name[i]);
+            if(hidden_temp)
+                frame.temporary_pool += size;
+            std::string storage = hidden_temp ? "temporary" : "local";
+            bool return_destination = name.size() >= 2 && name.back() == 'R' &&
+                                      name.find('C') == name.npos;
+            bool return_temporary = name.find('C') != name.npos &&
+                                    name.find('R', name.find('C')) != name.npos;
+            if(return_destination)
+                storage = "return-destination";
+            else if(return_temporary)
+            {
+                storage = "return-temporary";
+                frame.temporary_pool += size;
+            }
+            for(const auto &param : function.second.params)
+                if(param.name == declared_name)
+                    storage = param.mode == parse::PM_BYREF ? "byref-parameter"
+                              : param.mode == parse::PM_CONST ? "const-parameter"
+                                                              : "parameter";
+            for(const auto &result : function.second.results)
+                if(result.name == declared_name)
+                    storage = "result";
+            if(name == "0F")
+                storage = "frame-marker";
+            if(bounded != s.bounded_buffers.end())
+                storage = "fixed-buffer";
+            auto offset = function.second.frame_offsets.find(key);
+            frame.members.push_back({name, get_vt_name(type), storage,
+                                     offset == function.second.frame_offsets.end()
+                                         ? 0
+                                         : int(offset->second),
+                                      size,
+                                      bounded == s.bounded_buffers.end()
+                                          ? -1
+                                          : int(bounded->second.capacity)});
+        }
+        debug_frames.push_back(frame);
+    }
+    for(const auto &native : s.native_funcs)
+    {
+        debug_native_declaration decl;
+        decl.name = native.second.name;
+        decl.symbol = native.second.symbol;
+        decl.convention = native.second.abi == parse::NA_LEGACY ? "LEGACY" : "FASTCALL";
+        decl.result_type = native.second.returns_value ? get_vt_name(native.second.result_type)
+                                                        : "void";
+        for(const auto &param : native.second.params)
+            decl.parameter_types.push_back(get_vt_name(param.type));
+        debug_native_declarations.push_back(decl);
+    }
+    for(const auto &buffer : s.bounded_buffers)
+    {
+        if(frame_locals.count(buffer.first) || external_keys.count(buffer.first))
+            continue;
+        std::string scope = "global";
+        std::string name = buffer.first.substr(0, buffer.first.size() - 1);
+        if(!buffer.first.empty() && buffer.first[0] == '0')
+        {
+            auto split = buffer.first.find('_');
+            auto length = std::stoul(buffer.first.substr(1, split - 1));
+            scope = buffer.first.substr(split + 1, length);
+            name = buffer.first.substr(split + 1 + length + 1);
+            if(!name.empty() && name.back() == '$')
+                name.pop_back();
+        }
+        auto type = buffer.second.type == VT_STRING ? "string"
+                    : buffer.second.type == VT_TEXT ? "text"
+                                                    : "blob";
+        auto overhead = buffer.second.type == VT_STRING ? 2 : 4;
+        debug_fixed_buffers.push_back({name, scope, type, var_symbol(buffer.first) + "_buffer",
+                                       int(buffer.second.capacity),
+                                       int(buffer.second.capacity) + overhead});
+    }
+    // Variable operands contain relocatable 16-bit addresses.  This keeps
+    // the documented eb_var_*, eb_str_* and eb_flt_* symbols while removing
+    // the old one-page/255-slot variable table limit.  Actual exhaustion is
+    // diagnosed by the linker against the selected target's memory regions.
+    std::string module_symbol;
+    for(char c : module_object_name)
+        module_symbol += std::isalnum((unsigned char)c) ? std::toupper((unsigned char)c) : '_';
+    auto vars_start = module_object_mode ? "eb_module_" + module_symbol + "_vars" : "EXB_VARS";
+    auto vars_end = module_object_mode ? "eb_module_" + module_symbol + "_vars_end" : "EXB_VARS_END";
+    auto free_symbol = module_object_mode ? "eb_module_" + module_symbol + "_end" : "EXB_FREE";
+    if(!module_object_mode)
+        ofile << "\t.export EXB_VARS, EXB_VARS_END, EXB_FREE\n";
+    ofile << "\t.segment \"" << (module_object_mode ? "DATA" : "HEAPA") << "\"\n"
+          << vars_start << ":\n";
     // And now, output all variables:
     for(auto &v : vlist)
     {
         auto vtype = VarType(v.first & 0xFF);
         ofile << "\t.export " << var_symbol(v.second) << "\n";
-        ofile << var_symbol(v.second) << ":\t.res " << get_vt_size(vtype) << "\t; "
-              << get_vt_name(vtype) << " variable\n";
+        ofile << var_symbol(v.second) << ":\t";
+        auto bounded = s.bounded_buffers.find(v.second);
+        if(module_object_mode && bounded != s.bounded_buffers.end())
+            ofile << ".word " << var_symbol(v.second) << "_buffer+"
+                  << (bounded->second.type == VT_STRING ? 1 : 2);
+        else if(module_object_mode)
+        {
+            ofile << ".byte ";
+            for(int i = 0; i < get_vt_size(vtype); i++)
+                ofile << (i ? ",0" : "0");
+        }
+        else
+            ofile << ".res " << get_vt_size(vtype);
+        ofile << "\t; " << get_vt_name(vtype) << " variable\n";
     }
-    ofile << "EXB_VARS_END:\n"
-             "\t.assert (EXB_VARS_END - (EXB_VARS & $FF00)) <= 512, error, "
-             "\"too many variables\"\n"
-             "; Start of the free memory, for arrays and strings\n"
+    ofile << vars_end << ":\n";
+    if(!s.bounded_buffers.empty())
+    {
+        ofile << "; Statically allocated bounded data: capacity, length, data\n"
+                 "\t.segment \"DATA\"\n";
+        for(const auto &buffer : s.bounded_buffers)
+        {
+            if(frame_locals.count(buffer.first) || external_keys.count(buffer.first))
+                continue;
+            auto symbol = var_symbol(buffer.first) + "_buffer";
+            ofile << "\t.export " << symbol << "\n" << symbol << ":\n";
+            if(buffer.second.type == VT_STRING)
+                ofile << "\t.byte " << buffer.second.capacity << "\n\t.res "
+                      << buffer.second.capacity + 1 << "\n";
+            else
+                ofile << "\t.word " << buffer.second.capacity << "\n\t.word 0\n\t.res "
+                      << buffer.second.capacity << "\n";
+        }
+    }
+    ofile << "; Start of the free memory, for arrays and strings\n"
              "\t.segment \"ENDMARK\"\n"
-             "EXB_FREE:\n"
+          << free_symbol << ":\n"
              ";-----------------------------\n"
              "; Bytecode\n"
              "\t.segment \""
           << segname
           << "\"\n"
-             "bytecode_start:\n";
+          << (module_object_mode ? "eb_module_" + module_symbol + "_bytecode"
+                                 : "bytecode_start") << ":\n";
     ln = -1;
     ;
     // Map with all line labels already emitted, this is needed

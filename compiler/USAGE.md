@@ -5,7 +5,7 @@ title: "exBASIC Compiler - BASIC compiler for the Atari 8-bit computers"
 exBASIC Compiler
 ================
 
-exBASIC is a cross compiler based on FastBasic by Daniel Serpell.  It turns one
+exBASIC is a cross compiler maintained as exBASIC by Daniel Serpell.  It turns one
 BASIC source file into 6502 assembly, runs the CA65 assembler, and uses the
 LD65 linker to build an Atari executable or cartridge image.
 
@@ -86,21 +86,21 @@ Passing options to the compiler
 
 Options with an argument accept either `:` or `=` as the separator.
 
-- **-t**:*target*  
+- **-t**:*target*
   Selects the compilation target.  The target definitions are searched in the
   compiler installation folder, with an `.tgt` extension.
 
   If this option is not given, the `default.tgt` file is loaded, currently this
   file simply includes the `atari.tgt` file.
 
-- **-v**  
+- **-v**
   Prints the compiler version and exits.
 
-- **-n**  
+- **-n**
   Disables the optimizer.  This is mainly useful when debugging an optimizer
   problem.
 
-- **-no-ext**  
+- **-no-ext**
   Don't use the extended instructions.  By default the optimizer replaces
   common instruction sequences with faster combined instructions, for
   example a single
@@ -118,7 +118,7 @@ Options with an argument accept either `:` or `=` as the separator.
   instructions, the compiler automatically retries without the extended
   instructions.
 
-- **-no-native**, **-native:hot**, **-native:all**  
+- **-no-native**, **-native:hot**, **-native:all**
   Select the code compiled to 6502 machine code instead of bytecode.  The
   machine code covers the integer code: variables, constants, arithmetic,
   comparisons, `PEEK`/`POKE`, arrays, `INC`/`DEC`, multiplication and
@@ -148,25 +148,25 @@ Options with an argument accept either `:` or `=` as the separator.
   2 to 6 times faster than bytecode, and small programs are often smaller
   than with bytecode only.
 
-- **-I**:*path*  
+- **-I**:*path*
   Adds a folder to search for files included with `INCLUDE`.  Files are
   searched first in the folder of the including file, then in the folders
   given with this option, then in an `include` folder inside the compiler
   folder, if you create one for your own libraries.
 
-- **-prof**  
+- **-prof**
   Prints bytecode token and token-pair statistics.  To find where a running
   program spends its time, use the `exbprof` tool in the test suite.
 
-- **-g**  
+- **-g**
   Generates a label file (`.lbl`) and an assembly listing for each source
   (`BAS` or `ASM`).
 
-- **-o** *file*  
+- **-o** *file*
   Sets the output name.  A space is optional, so `-o prog.xex` and
   `-oprog.xex` mean the same thing.
 
-- **-d**  
+- **-d**
   Enables parser diagnostics, including the parse tree and attempted rules.
   This is noisy and mainly useful when working on the parser.
 
@@ -188,13 +188,13 @@ Options with an argument accept either `:` or `=` as the separator.
   redundant parentheses or join `DATA` statements, so those changes are still
   manual.
 
-- **-h**  
+- **-h**
   Prints the available compiler options and exits.
 
-- **-C**:*linker-file.cfg*  
+- **-C**:*linker-file.cfg*
   Uses a different linker configuration file.  The default is `exbasic.cfg`.
 
-- **-S**:*address*  
+- **-S**:*address*
   Sets the start address of the compiled binary.  The default value is `$2000`,
   set in the configuration file `exbasic.cfg`.  You can specify a different
   address to allow for a bigger DOS, or to have more memory available if you
@@ -204,21 +204,31 @@ Options with an argument accept either `:` or `=` as the separator.
   to DOS.  For cartridge images (`-t:atari-cart`), it sets the start of
   the RAM used for the variables and data instead.
 
-- **-c**  
+- **-c**
   Only compile: write the assembly file (`.asm`) and stop, without assembling
   or linking.  See section "Extending the language".  Without linking, the
   compiler can't compare program sizes, so the default machine code mode is
   `-native:hot`.
 
-- **-X**:*ca65-option*  
+- **-module**
+  Compile a `MODULE` source to a target-specific `.o` and a versioned `.exi`
+  interface instead of producing an executable. Use `-o path/name` to select
+  the common output stem.
+
+- **-module-path:**_path_
+  Add a directory searched for imported `.exi` files. The sibling object is
+  hash-checked and linked automatically. Directories supplied with `-I:` are
+  also searched.
+
+- **-X**:*ca65-option*
   Passes the given option to the CA65 assembler.  See the CA65 documentation for
   valid options.  Some useful options are listed below:
 
-  - **-X:-I***path*  
+  - **-X:-I***path*
     Adds a path to search for assembly included files, used in your custom ASM
     sources.
 
-  - **-X:-D***symbol*  
+  - **-X:-D***symbol*
     Define an assembly symbol, used in custom ASM sources.
 
   When using `-X:` you can't use spaces between assembler options.  Use multiple
@@ -226,33 +236,33 @@ Options with an argument accept either `:` or `=` as the separator.
   `-X:-I -X:path ` as two options or `-X:-Ipath`, as both will pass the same
   option and value.
 
-- **-s**:*segment_name*  
+- **-s**:*segment_name*
   Sets the name of the "section" where the compiler will place the generated
   code.  The default segment is `BYTECODE`.  If you change the segment you must
   ensure that there is a segment with that name in the linker configuration.
 
-- **-DL:***symbol=value*  
+- **-DL:***symbol=value*
   Defines the linker symbol with the given value.  This is used to pass options
   to the linker that alter the configuration.
 
   For example, passing `-DL:__CARTFLAGS__=4` when using a cartridge target
   changes the cartridge flags, so the cartridge does not boot the disk.
 
-- **-target-path**:*path*  
+- **-target-path**:*path*
   Sets the list of paths where the target definition files are searched, as a
   list of folder names separated by `:`.
 
   The default is to search in the same folder as the compiler executable, and
   in the path in the `EXBASIC_HOME` environment variable.
 
-- **-syntax-path**:*path*  
+- **-syntax-path**:*path*
   Sets the list of paths where the syntax grammar files are searched, as a list
   of folder names separated by `:`.
 
   The default path is the same as the target path with `syntax` folder at the
   end.
 
-- **-keep**  
+- **-keep**
   Do not remove the intermediate files on compilation.
 
 Linking other assembly files
@@ -437,7 +447,7 @@ defining a new syntax table:
          "COPTION"  emit { TOK_BYTE, 4 } READ_CONSOLE
 
 Note the use of the symbol `CONSOL` instead of the number, and the rearranging
-of the code to be more concise. 
+of the code to be more concise.
 
 Read more about bytecode in "Understanding the syntax files".
 

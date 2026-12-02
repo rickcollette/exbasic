@@ -75,13 +75,12 @@ characters wide.  See [chapter 10](10-console-io.md).)
 
 ## History
 
-exBASIC is based on FastBasic, a fast BASIC for the Atari 8-bit computers
-written by Daniel Serpell (dmsc) between 2017 and 2025.  FastBasic introduced
-the integer-first language without line numbers, the compact bytecode, the
-small interpreter and the cross compiler on which exBASIC is built.
+exBASIC is a fast BASIC compiler for the Atari 8-bit computers, maintained
+by Daniel Serpell (dmsc). It uses an integer-first language without line
+numbers, compact bytecode, a small runtime, and a cross compiler.
 
-exBASIC 1.0.0 keeps the FastBasic compiler design and most of its language,
-and changes the following:
+The current exBASIC release retains compatibility with its earlier language
+while adding the following:
 
 - It is a PC compiler only.  There is no editor or compiler running on the
   Atari, and no Atari 5200 target.
@@ -94,7 +93,7 @@ and changes the following:
 - Floating point support is added to a program automatically, only when the
   program uses it.
 
-If you know FastBasic, Atari BASIC or Turbo-BASIC XL, see
+If you know Atari BASIC, Turbo-BASIC XL, or an earlier exBASIC release, see
 [Appendix C](C-differences.md) for the complete list of differences and tips
 for porting programs.
 
@@ -193,7 +192,7 @@ To run compiled programs you need:
 | [20. Performance and memory](20-performance-and-memory.md) | What is fast, native code, memory budget, tips. |
 | [Appendix A](A-keyword-reference.md) | Alphabetical list of all keywords. |
 | [Appendix B](B-error-messages.md) | Compiler and runtime error messages. |
-| [Appendix C](C-differences.md) | Differences from Atari BASIC, Turbo-BASIC XL and FastBasic. |
+| [Appendix C](C-differences.md) | Differences from Atari BASIC, Turbo-BASIC XL and earlier releases. |
 
 If you are new to exBASIC, read chapters 2 to 7 in order.  The later chapters
 are a reference for each area of the language and can be read in any order.

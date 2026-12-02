@@ -1,5 +1,5 @@
 #
-# FastBasic - Fast basic interpreter for the Atari 8-bit computers
+# exBASIC - BASIC compiler for the Atari 8-bit computers
 # Copyright (C) 2017-2025 Daniel Serpell
 #
 # This program is free software; you can redistribute it and/or modify
@@ -25,11 +25,31 @@ TOKENS {
  TOK_IOCHN
 }
 
+EXTERN {
+ E_BLOB_BGET, E_BLOB_BPUT
+}
+
 SYMBOLS {
  OPEN = 3
  NOTE_SECTOR = import
  NOTE_BYTE = import
+ IOCOUNT = import
 }
+
+# Optional status result for a single CIO operation.  IOERROR remains
+# available for legacy code, while RESULT makes the dependency explicit.
+IO_RESULT:
+        "Result" VAR_WORD_LVALUE_SADDR emit { TOK_BYTE_PEEK, IOERROR, TOK_DPOKE }
+        pass
+
+# BGET/BPUT return the actual byte count and optionally the CIO status.
+BLOCK_RESULT:
+        "Result" VAR_WORD_LVALUE_SADDR emit { TOK_NUM, &IOCOUNT, TOK_DPEEK, TOK_DPOKE } BLOCK_STATUS
+        pass
+
+BLOCK_STATUS:
+        "," VAR_WORD_LVALUE_SADDR emit { TOK_BYTE_PEEK, IOERROR, TOK_DPOKE }
+        pass
 
 # I/O channel expressions
 IO_CHAN: I/O channel number
@@ -66,18 +86,20 @@ INPUT_STR:<
 
 # All statements
 STATEMENT:
-        "GEt" IO_CHAN emit TOK_IOCHN GET_EXPR
-        "CLose" IO_CHAN emit TOK_CLOSE
-        "Open" IO_CHAN emit { TOK_PUSH_BYTE, OPEN } XIO_EXPR
+        "GEt" IO_CHAN emit TOK_IOCHN GET_EXPR IO_RESULT
+        "CLose" IO_CHAN emit TOK_CLOSE IO_RESULT
+        "Open" IO_CHAN emit { TOK_PUSH_BYTE, OPEN } XIO_EXPR IO_RESULT
         # XIO command, #channel, aux1, aux2, "filespec" (as Atari BASIC)
         "Xio"  EXPR emit TOK_PUSH "," IO_CHAN \
-               C_EXPR C_EXPR emit { TOK_SHL8, TOK_ADD, TOK_PUSH } "," STR_EXPR emit TOK_XIO_CMD
+               C_EXPR C_EXPR emit { TOK_SHL8, TOK_ADD, TOK_PUSH } "," STR_EXPR emit TOK_XIO_CMD IO_RESULT
         # NOTE #channel, sector, byte  /  POINT #channel, sector, byte
         "NOTE" IO_CHAN emit { TOK_IOCHN, TOK_NOTE } \
                "," VAR_WORD_LVALUE_SADDR emit { TOK_NUM, &NOTE_SECTOR, TOK_DPEEK, TOK_DPOKE } \
-               "," VAR_WORD_LVALUE_SADDR emit { TOK_NUM, &NOTE_BYTE, TOK_DPEEK, TOK_DPOKE } IO_CHAN0
-        "POInt" IO_CHAN emit TOK_IOCHN "," EXPR emit TOK_PUSH "," EXPR emit TOK_POINT IO_CHAN0
-        "BPut" IO_CHAN C_EXPR C_EXPR emit TOK_BPUT
-        "BGet" IO_CHAN C_EXPR C_EXPR emit TOK_BGET
+               "," VAR_WORD_LVALUE_SADDR emit { TOK_NUM, &NOTE_BYTE, TOK_DPEEK, TOK_DPOKE } IO_RESULT IO_CHAN0
+        "POInt" IO_CHAN emit TOK_IOCHN "," EXPR emit TOK_PUSH "," EXPR emit TOK_POINT IO_RESULT IO_CHAN0
+        "BPut" IO_CHAN "," E_BLOB_BPUT BLOCK_RESULT
+        "BGet" IO_CHAN "," E_BLOB_BGET BLOCK_RESULT
+        "BPut" IO_CHAN C_EXPR C_EXPR emit TOK_BPUT BLOCK_RESULT
+        "BGet" IO_CHAN C_EXPR C_EXPR emit TOK_BGET BLOCK_RESULT
 
 # vi:syntax=perl

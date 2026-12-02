@@ -1,0 +1,2 @@
+RUN "D:DOES-NOT-EXIST.XEX" RESULT Status
+PRINT Status >= 128

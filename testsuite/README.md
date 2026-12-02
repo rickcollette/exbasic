@@ -8,6 +8,23 @@ single test:
 
     build/bin/exbtest testsuite/tests/<name>.chk
 
+`make altirra-test` complements the fast simulator suite by compiling and
+launching every runnable test, application sample, focused feature sample,
+and complete `basic`/`Output` example from `doc/manual` in Altirra. Short,
+deterministic console examples are compared with the documented screen
+output. Interactive, hardware-dependent, file-dependent, input-driven, and
+non-returning programs must reach a source breakpoint and are reported as
+smoke tests. The JSON report in `build/altirra-test/report.json` states the
+mode for every case; nothing is silently counted as an output-checked pass.
+
+The Windows default is `D:\ALTIRRA\Altirra64.exe`; set `ALTIRRA_EXE` to use
+another executable. Each Windows instance runs hidden on a private desktop, so
+the emulator and debugger cannot take foreground focus. On other hosts the
+harness uses Wine and Xvfb. Individual groups and cases can be selected while
+developing:
+
+    python testsuite/altirra-tests.py tests docs --filter wide-integers
+
 `make eostest` runs the programs in `eos/` on a real DOS instead: EOS, the
 SpartaDOS X compatible DOS vendored in `third_party/exoperatingsystem/`.
 The target builds its `EOS.car` with MADS and runs it in the Altirra emulator
@@ -46,6 +63,7 @@ the header are comments.  Recognised keys:
 | `Exists:`       | Filename that must exist after the run.                        |
 | `Check <file>:` | Section with expected content of a file written during the run.|
 | `Options:`      | Extra compiler options, for example `-native:all`.             |
+| `Objects:`      | Extra target object files passed to the linker, used by separately compiled module tests. |
 | `Program:`      | Extra BASIC source (relative to `tests/`) compiled to the `D:` disk before the run, as `<NAME>.XEX`, so the test can load it with `RUN`. May be repeated. |
 
 ### Test modifiers (`Test:`)

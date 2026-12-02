@@ -1,5 +1,5 @@
 ;
-; FastBasic - Fast basic interpreter for the Atari 8-bit computers
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ; Copyright (C) 2017-2025 Daniel Serpell
 ;
 ; This program is free software; you can redistribute it and/or modify
@@ -27,11 +27,8 @@
 ; Get's variable address
 ; ----------------------
 
-        .export         get_op_var, var_page
+        .export         get_op_var
         .importzp       next_instruction, cptr
-        ; Variables, defined by the compiled program: the address of
-        ; variable N is the page of EXB_VARS plus 2 * N
-        .import         EXB_VARS
 
         .segment        "RUNTIME"
 
@@ -40,21 +37,22 @@
         jmp     next_instruction
 .endproc
 
-        ; Reads variable number from opcode stream, returns
-        ; variable address in AX
-        ;   var_address = var_num * 2 + var_page * 256
+        ; Reads a relocatable variable address from the opcode stream and
+        ; returns it in AX.  Variable operands are little-endian words.
 .proc   get_op_var
         ldy     #0
         lda     (cptr), y
-        inc     cptr
-        bne     :+
-        inc     cptr+1
-:       ldx     #>EXB_VARS
-::var_page = * - 1
-        asl
+        pha
+        iny
+        lda     (cptr), y
+        tax
+        clc
+        lda     cptr
+        adc     #2
+        sta     cptr
         bcc     :+
-        inx
-:
+        inc     cptr+1
+:       pla
         rts
 .endproc
 

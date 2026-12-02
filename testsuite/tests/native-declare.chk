@@ -1,0 +1,7 @@
+Name: Declared LEGACY and FASTCALL native functions
+Test: run
+Output:
+42
+1024
+50
+65535

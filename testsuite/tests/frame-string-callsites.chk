@@ -1,0 +1,6 @@
+Name: Separate recursive STRING call-site results
+Test: run
+Output:
+fedcba
+fedcba
+fedcba

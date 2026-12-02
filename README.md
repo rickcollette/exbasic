@@ -6,8 +6,8 @@ write programs on a modern computer with any text editor, and the `exbasic`
 compiler turns them into Atari executables (`.XEX`) or cartridge images that
 run on the real machine or in an emulator.
 
-exBASIC is based on [FastBasic](https://github.com/dmsc/fastbasic) by Daniel
-Serpell (dmsc).
+exBASIC is maintained by Daniel Serpell (dmsc) and incorporates an earlier
+compiler codebase.
 
 ```basic
 Q, R = DivMod(17, 5)
@@ -32,10 +32,16 @@ speed, and adds to the Atari BASIC commands:
   recursion: `FUNC` / `ENDFUNC`, `LOCAL`, `RETURN a, b`, `A, B = F(X)`,
 - structured loops, including `DO WHILE` / `LOOP UNTIL`,
 - string concatenation with `+`, as in `? "N=" + STR$(N)`,
+- bounded `STRING(n)`, large `TEXT(n)`, binary `BLOB(n)`, and `BYREF`/`CONST`
+  parameters,
+- signed `WORD`/`LONG` and unsigned `UWORD` arithmetic with typed arrays and
+  function results,
 - 6502 machine code for the integer code that runs often: 2 to 6 times
   faster than bytecode, selected to keep programs small (see the `-native`
   options),
 - `INCLUDE "file"` to split programs in several files,
+- separately built `MODULE` libraries with public interfaces and qualified
+  `IMPORT` names,
 - `COMMON` and `RUN "D:NEXT.XEX"` to pass variables to the next program,
 - `STATUS`, floating point, P/M graphics, display list interrupts, SIO and
   FujiNet support.
@@ -47,14 +53,14 @@ See the [programmer's manual](doc/manual/README.md) for the language and
 Building
 --------
 
-You need a C and a C++ compiler, Go 1.24 or newer, and GNU make.  Type:
+You need a C and a C++ compiler, Go 1.24 or newer, Python 3, and GNU make.
+Type:
 
     make
 
 This builds, in `build/compiler`, the `exbasic` compiler with the `ca65` and
 `ld65` tools, the runtime libraries and the documentation, ready to be
-copied to any folder.  It also builds `build/exbasic.atr`, a disk image with
-the compiled sample programs.
+copied to any folder.
 
 Other targets:
 
@@ -64,7 +70,9 @@ Other targets:
   Wine and Xvfb).
 - `make profile` profiles the sample programs, see the
   [test suite documentation](testsuite/README.md).
-- `make dist` builds the `build/exbasic.zip` archive of the compiler.
+- `make dist` builds versioned Windows, Linux, Intel macOS, and Apple Silicon
+  macOS compiler packages plus `SHA256SUMS.txt` in `DIST/`. The non-Windows
+  builders are configured as described in [doc/RELEASE.md](doc/RELEASE.md).
 
 Cross-platform release packages and GitHub publishing are described in
 [doc/RELEASE.md](doc/RELEASE.md).
@@ -94,14 +102,13 @@ Source layout
 - `cc65/` - the CA65 assembler and LD65 linker from the CC65 project.
 - `third_party/mkatrgo/` - the Go `atr` tool used to build and inspect ATR disk images.
 - `third_party/exoperatingsystem/` - the vendored EOS source used by the EOS tests.
-- `disk/` - DOS files for the disk image.
 
 
 License
 -------
 
 Original exBASIC material is covered by the project [LICENSE](LICENSE).
-exBASIC also contains FastBasic-derived code and bundled third-party tools
+exBASIC also contains inherited compiler code and bundled third-party tools
 under their own licenses; [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 maps those components to the notices that apply to them.
 

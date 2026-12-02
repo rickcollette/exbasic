@@ -1,0 +1,4 @@
+Name: Reject oversized constant TEXT assignment
+Test: compile-error
+Error: constant string assigned to 'SMALL' is 6 bytes, exceeding its TEXT(5) capacity
+Error-pos: 2:16

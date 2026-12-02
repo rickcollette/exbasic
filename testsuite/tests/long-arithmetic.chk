@@ -1,0 +1,8 @@
+Name: LONG arithmetic and wraparound
+Test: run
+Output:
+2147483647
+-2147483648
+-33333
+-1
+-1794967296

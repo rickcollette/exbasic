@@ -1,5 +1,5 @@
 ;
-; exBASIC - BASIC compiler for the Atari 8-bit computers, based on FastBasic
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ;
 ; This program is free software; you can redistribute it and/or modify
 ; it under the terms of the GNU General Public License as published by
@@ -26,31 +26,23 @@
 ; VAR_ADD_VAR: AX = VAR1 + VAR2, same as "VAR_LOAD v1" + "ADD_VAR v2"
 ; --------------------------------------------------------------------
 
-        .import         var_page, inc_cptr_2
+        .import         get_op_var
+        .importzp       next_instruction
         .importzp       cptr, tmp1, tmp2, tmp3
 
         .segment        "RUNTIME"
 
 .proc   EXE_VAR_ADD_VAR
-        ; Get both variable addresses, as "get_op_var":
-        ;   var_address = var_num * 2 + var_page * 256
-        ldy     #0
-        lda     (cptr), y
-        asl
+        ; Get both relocatable variable addresses.
+        jsr     get_op_var
         sta     tmp1
-        lda     var_page
-        adc     #0
-        sta     tmp1+1
-        iny
-        lda     (cptr), y
-        asl
+        stx     tmp1+1
+        jsr     get_op_var
         sta     tmp2
-        lda     var_page
-        adc     #0
-        sta     tmp2+1
+        stx     tmp2+1
 
         ; AX = VAR1 + VAR2
-        dey
+        ldy     #0
         clc
         lda     (tmp1), y
         adc     (tmp2), y
@@ -60,7 +52,7 @@
         adc     (tmp2), y
         tax
         lda     tmp3
-        jmp     inc_cptr_2      ; Skip the two variable numbers
+        jmp     next_instruction
 .endproc
 
         .include "deftok.inc"

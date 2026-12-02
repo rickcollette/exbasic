@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -19,6 +19,7 @@
 // target.h: read target definitions
 #pragma once
 #include "synt-sm-list.h"
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,12 +31,24 @@ class sm_list;
 
 class target
 {
+  public:
+    struct optimization_region
+    {
+        std::string name;
+        std::vector<std::string> segments;
+    };
+
   private:
     syntax::sm_list s;
     std::string lib_name;
     std::string cfg_name;
     std::string bin_extension;
     std::vector<std::string> ca65_args_;
+    uint32_t memtop_ = 0xBC1F;
+    uint32_t reserve_top_ = 0;
+    uint32_t run_workspace_ = 0x0600;
+    uint32_t run_workspace_size_ = 0x0100;
+    std::vector<optimization_region> optimization_regions_;
 
   public:
     target();
@@ -46,4 +59,12 @@ class target
     std::string cfg() const { return cfg_name; }
     std::string bin_ext() const { return bin_extension; }
     const std::vector<std::string> &ca65_args() const { return ca65_args_; }
+    uint32_t memtop() const { return memtop_; }
+    uint32_t reserve_top() const { return reserve_top_; }
+    uint32_t run_workspace() const { return run_workspace_; }
+    uint32_t run_workspace_size() const { return run_workspace_size_; }
+    const std::vector<optimization_region> &optimization_regions() const
+    {
+        return optimization_regions_;
+    }
 };

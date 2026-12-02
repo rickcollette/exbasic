@@ -1,0 +1,5 @@
+Name: Bounded STRING declaration and truncation
+Test: run
+Output:
+abcde     5
+abcde     5

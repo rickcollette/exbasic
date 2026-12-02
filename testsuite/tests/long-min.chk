@@ -1,0 +1,4 @@
+Name: LONG scalar load and store
+Test: run
+Output:
+1

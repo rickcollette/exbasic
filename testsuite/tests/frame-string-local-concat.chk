@@ -1,0 +1,4 @@
+Name: Recursive STRING local concatenation
+Test: run
+Output:
+fedcba

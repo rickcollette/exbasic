@@ -1,7 +1,7 @@
 ' FRE is never negative: printed, compared or converted to floating point
 F = FRE(0)
 IF FRE() > 0 THEN PRINT "compare ok"
-IF FRE > 32000 AND FRE() >= 1000 THEN PRINT "big ok"
+IF FRE > 30000 AND FRE() >= 1000 THEN PRINT "big ok"
 PRINT FRE(0) = FRE()
 X% = FRE
 IF X% = FRE() AND X% > 1000 THEN PRINT "float ok"

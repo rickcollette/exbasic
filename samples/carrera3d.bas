@@ -1,7 +1,7 @@
 ' ------------- Carrera 3D ---------------
 ' ----------- by DMSC - 2015 -------------
 '
-' Modified to run under FastBasic - 2017
+' Updated for exBASIC - 2026
 
 ' Reserve memory for graphics and set 160x96 mode
 ' dlist = display lists pointer.

@@ -335,6 +335,23 @@ def checksum_files(version: str) -> list[Path]:
     )
 
 
+def prune_old_packages(version: str, directory: Path = DIST) -> list[Path]:
+    """Remove release ZIPs for versions other than the one just built."""
+    current_prefix = f"exbasic-{version}-"
+    package_name = re.compile(
+        r"^exbasic-.+-(?:windows|linux|macos)-(?:amd64|arm64)\.zip$"
+    )
+    removed: list[Path] = []
+    if not directory.is_dir():
+        return removed
+    for path in directory.iterdir():
+        if (path.is_file() and package_name.fullmatch(path.name)
+                and not path.name.startswith(current_prefix)):
+            path.unlink()
+            removed.append(path)
+    return sorted(removed)
+
+
 def write_checksums(version: str) -> None:
     files = checksum_files(version)
     if not files:
@@ -411,6 +428,10 @@ def main(argv: Iterable[str] | None = None) -> int:
                             args.keep_remote,
                             key_file,
                         )
+        if args.target == "all":
+            removed = prune_old_packages(version)
+            if removed:
+                print(f"Removed {len(removed)} obsolete release package(s) from {DIST}")
         write_checksums(version)
         print(f"Release artifacts and checksums are in {DIST}")
         return 0

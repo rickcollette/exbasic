@@ -1,6 +1,6 @@
 #
 #  exBASIC - BASIC compiler for the Atari 8-bit computers
-#  Based on FastBasic, Copyright (C) 2017-2025 Daniel Serpell
+#  Copyright (C) 2017-2025 Daniel Serpell
 #
 #  This program is free software; you can redistribute it and/or modify
 #  it under the terms of the GNU General Public License as published by
@@ -21,6 +21,8 @@ MINI65=testsuite/mini65
 TEST_CFLAGS=-g -O2 -Wall -I$(MINI65)/src/ -I$(MINI65)/ccan/
 TEST_LDLIBS=-lm
 RUNTEST=build/bin/exbtest$(HOST_EXT)
+MODULE_TEST_FILES=build/modules/Math.o build/modules/Math.exi build/modules/Math.asm \
+  build/modules/use_math.stamp build/modules/module-validation.stamp
 
 MINI65_SRC=\
   atari.c\
@@ -87,7 +89,41 @@ $(EXBPROF): $(EXBPROF_OBJS) | build/bin
 
 # Runs the test suite
 .PHONY: test
-test: $(TESTS_STAMP) $(RUNTEST)
+test: $(TESTS_STAMP) build/modules/use_math.stamp build/modules/module-validation.stamp \
+      build/doc-tests.stamp $(RUNTEST)
+	$(Q)$(PYTHON) testsuite/version-tests.py
+	$(Q)$(PYTHON) scripts/test_release_scripts.py
+
+# Runs every executable test/sample and each complete manual example in the
+# Altirra emulator. Set ALTIRRA_EXE when it is not under build/tools.
+.PHONY: altirra-test
+altirra-test: $(EXBASIC_HOST)
+	$(Q)EXBASIC_HOME=$(abspath build/compiler) EXBASIC=$(abspath $(EXBASIC_HOST)) \
+	    python testsuite/altirra-tests.py
+
+build/doc-tests.stamp: testsuite/doc-tests.sh testsuite/doc-links.py $(EXBASIC_HOST) \
+        $(wildcard doc/*.md) $(wildcard doc/manual/*.md) \
+        $(wildcard samples/*.bas) $(wildcard samples/features/*.bas) \
+        $(wildcard samples/features/*.asm) \
+        $(wildcard samples/features/modules/*.bas) | build
+	$(Q)$(SHELL) testsuite/doc-tests.sh $(abspath $(EXBASIC_HOST)) $(abspath build/compiler)
+	@touch $@
+
+build/modules/Math.exi build/modules/Math.o &: testsuite/modules/Math.bas $(EXBASIC_HOST) | build/modules
+	$(Q)EXBASIC_HOME=$(abspath build/compiler) $(EXBASIC_HOST) -module -t:atari \
+	    -o build/modules/Math testsuite/modules/Math.bas
+
+build/modules/use_math.stamp: testsuite/modules/use_math.chk testsuite/modules/use_math.bas \
+                               build/modules/Math.exi build/modules/Math.o $(RUNTEST) | build/modules
+	$(Q)$(RUNTEST) $<
+	@touch $@
+
+build/modules/module-validation.stamp: testsuite/module-tests.sh \
+        testsuite/modules/private_access.bas testsuite/modules/CircleA.bas \
+        testsuite/modules/CircleB.bas testsuite/modules/circular_import.bas \
+        build/modules/Math.exi build/modules/Math.o $(EXBASIC_HOST) | build/modules
+	$(Q)$(SHELL) testsuite/module-tests.sh $(abspath $(EXBASIC_HOST)) $(abspath build/compiler)
+	@touch $@
 
 # Checks that the test sources reach every peephole optimizer rule.
 .PHONY: peephole-coverage
@@ -105,7 +141,7 @@ eos: $(ATR_HOST)
 eostest: $(COMPILER_TARGET) $(COMPILER_COMMON) eos
 	$(Q)EOS_CAR=$(abspath $(EOS_CAR)) python3 testsuite/eos/run.py -j 3
 
-# Benchmarks against Atari BASIC, Altirra BASIC and FastBasic in Altirra
+# Benchmarks against Atari BASIC, Altirra BASIC and upstream compiler in Altirra
 # (bench/bench.py: needs wine, xvfb-run, Altirra and the ROMs, see there)
 .PHONY: bench
 bench: $(COMPILER_TARGET) $(COMPILER_COMMON)

@@ -1,0 +1,8 @@
+Name: BLOB capacity, byte indexing, address, and zero-length block I/O
+Test: run
+Output:
+0
+65        255
+1
+0         1
+0         0         1

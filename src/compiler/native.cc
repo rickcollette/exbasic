@@ -1,6 +1,6 @@
 /*
  * exBASIC - BASIC compiler for the Atari 8-bit computers
- * Based on FastBasic, Copyright (C) 2017-2025 Daniel Serpell
+ * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -135,6 +135,14 @@ class native_gen
             "TOK_CNJUMP",      "TOK_SC_AND",      "TOK_SC_OR",      "TOK_FOR",         "TOK_FOR_NEXT",   "TOK_FOR_NEXT_JUMP",
             "TOK_FOR_EXIT",    "TOK_MUL",         "TOK_DIV",        "TOK_MOD",
             "TOK_DIVC",        "TOK_MODC",        "TOK_DIV_POW2",   "TOK_CALL",
+            "TOK_UDIV",        "TOK_UMOD",        "TOK_ULT",        "TOK_UGT",
+            "TOK_LONG_ZERO",   "TOK_LONG_NUM",    "TOK_LONG_LOAD",  "TOK_LONG_DPEEK",
+            "TOK_LONG_STORE",  "TOK_LONG_PUSH",   "TOK_LONG_POP",
+            "TOK_LONG_FROM_WORD", "TOK_LONG_FROM_UWORD", "TOK_LONG_TO_WORD",
+            "TOK_LONG_ADD",    "TOK_LONG_SUB",    "TOK_LONG_MUL",   "TOK_LONG_DIV",
+            "TOK_LONG_MOD",    "TOK_LONG_NEG",    "TOK_LONG_AND",   "TOK_LONG_OR",
+            "TOK_LONG_EXOR",   "TOK_LONG_EQ",     "TOK_LONG_NEQ",   "TOK_LONG_LT",
+            "TOK_LONG_GT",
             "TOK_RET",         "TOK_CRET",        "TOK_CNRET"};
         return s;
     }
@@ -173,14 +181,19 @@ class native_gen
         auto is_v = [&](size_t n) { return op(i, n).is_varn(); };
         auto is_b = [&](size_t n) { return op(i, n).is_byte() || op(i, n).is_sbyte(); };
         auto is_w = [&](size_t n) { return op(i, n).is_word() || op(i, n).is_sword(); };
+        auto is_d = [&](size_t n) { return op(i, n).is_dword(); };
         if(t == "TOK_BYTE" || t == "TOK_PUSH_BYTE" || t == "TOK_EQ_BYTE" || t == "TOK_DIV_POW2" ||
            t == "TOK_POKE_AX_BYTE" || t == "TOK_BYTE_PEEK" || t == "TOK_BYTE_POKE")
             return nops == 1 && is_b(0);
         if(t == "TOK_NUM" || t == "TOK_PUSH_NUM" || t == "TOK_NUM_POKE")
             return nops == 1 && is_w(0);
+        if(t == "TOK_LONG_NUM")
+            return nops == 1 && is_d(0);
         if(t == "TOK_VAR_LOAD" || t == "TOK_PUSH_VAR_LOAD" || t == "TOK_VAR_ADDR" ||
            t == "TOK_VAR_STORE" || t == "TOK_VAR_STORE_0" || t == "TOK_VAR_SADDR" ||
            t == "TOK_ADD_VAR" || t == "TOK_INCVAR" || t == "TOK_DECVAR")
+            return nops == 1 && is_v(0);
+        if(t == "TOK_LONG_LOAD")
             return nops == 1 && is_v(0);
         if(t == "TOK_VAR_ADD_VAR" || t == "TOK_PUSH_VAR_ADD_VAR")
             return nops == 2 && is_v(0) && is_v(1);
@@ -412,7 +425,7 @@ class native_gen
         for(auto &lp : loops)
             for(size_t k = lp.first; k <= lp.last; k++)
                 weight[k] *= lp.trips;
-        // FUNC bodies start at a "fb_lbl_NAME" label and end at the next one.
+        // FUNC bodies start at an "eb_lbl_NAME" label and end at the next one.
         std::map<std::string, std::pair<size_t, size_t>> body;
         std::vector<std::string> owner(items.size());
         std::string cur;
@@ -421,7 +434,7 @@ class native_gen
             if(items[i].label)
             {
                 auto l = code[items[i].pos].get_str();
-                if(l.compare(0, 7, "fb_lbl_") == 0)
+                if(l.compare(0, 7, "eb_lbl_") == 0)
                 {
                     if(!cur.empty())
                         body[cur].second = i;
@@ -1820,6 +1833,111 @@ class native_gen
         out.push_back(codew::casm(end + ":", lnum));
     }
 
+    static bool is_long_token(const std::string &t)
+    {
+        return t.compare(0, 9, "TOK_LONG_") == 0 && t != "TOK_LONG_PRINT";
+    }
+
+    void gen_long(size_t i, const std::string &t)
+    {
+        flush();
+        helpers.insert("long_hi");
+        if(t == "TOK_LONG_ZERO")
+        {
+            a("lda\t#0");
+            a("tax");
+            a("sta\tlong_hi");
+            a("sta\tlong_hi+1");
+        }
+        else if(t == "TOK_LONG_NUM")
+        {
+            uint32_t value = uint32_t(op(i, 0).get_val());
+            a("lda\t#" + std::to_string(value & 0xFF));
+            a("ldx\t#" + std::to_string((value >> 8) & 0xFF));
+            a("ldy\t#" + std::to_string((value >> 16) & 0xFF));
+            a("sty\tlong_hi");
+            a("ldy\t#" + std::to_string((value >> 24) & 0xFF));
+            a("sty\tlong_hi+1");
+        }
+        else if(t == "TOK_LONG_LOAD")
+        {
+            a("lda\t" + var(i, 0) + "+2");
+            a("sta\tlong_hi");
+            a("lda\t" + var(i, 0) + "+3");
+            a("sta\tlong_hi+1");
+            a("lda\t" + var(i, 0));
+            a("ldx\t" + var(i, 0) + "+1");
+        }
+        else if(t == "TOK_LONG_DPEEK")
+        {
+            a("sta\ttmp1");
+            a("stx\ttmp1+1");
+            a("ldy\t#2");
+            a("lda\t(tmp1), y");
+            a("sta\tlong_hi");
+            a("iny");
+            a("lda\t(tmp1), y");
+            a("sta\tlong_hi+1");
+            a("ldy\t#0");
+            a("lda\t(tmp1), y");
+            a("pha");
+            a("iny");
+            a("lda\t(tmp1), y");
+            a("tax");
+            a("pla");
+        }
+        else if(t == "TOK_LONG_STORE")
+        {
+            a("sta\ttmp1");
+            a("stx\ttmp1+1");
+            a("ldy\t#0");
+            a("sta\t(saddr), y");
+            a("iny");
+            a("txa");
+            a("sta\t(saddr), y");
+            a("iny");
+            a("lda\tlong_hi");
+            a("sta\t(saddr), y");
+            a("iny");
+            a("lda\tlong_hi+1");
+            a("sta\t(saddr), y");
+            a("lda\ttmp1");
+            a("ldx\ttmp1+1");
+        }
+        else if(t == "TOK_LONG_FROM_WORD")
+        {
+            a("ldy\t#0");
+            a("cpx\t#$80");
+            a("bcc\t:+");
+            a("dey");
+            a(":\tsty\tlong_hi");
+            a("sty\tlong_hi+1");
+        }
+        else if(t == "TOK_LONG_FROM_UWORD" || t == "TOK_LONG_TO_WORD")
+        {
+            a("ldy\t#0");
+            a("sty\tlong_hi");
+            a("sty\tlong_hi+1");
+        }
+        else
+        {
+            static const std::map<std::string, std::string> routines = {
+                {"TOK_LONG_PUSH", "nat_long_push"}, {"TOK_LONG_POP", "nat_long_pop"},
+                {"TOK_LONG_ADD", "nat_long_add"}, {"TOK_LONG_SUB", "nat_long_sub"},
+                {"TOK_LONG_MUL", "nat_long_mul"}, {"TOK_LONG_DIV", "nat_long_div"},
+                {"TOK_LONG_MOD", "nat_long_mod"}, {"TOK_LONG_NEG", "nat_long_neg"},
+                {"TOK_LONG_AND", "nat_long_and"}, {"TOK_LONG_OR", "nat_long_or"},
+                {"TOK_LONG_EXOR", "nat_long_exor"}, {"TOK_LONG_EQ", "nat_long_eq"},
+                {"TOK_LONG_NEQ", "nat_long_neq"}, {"TOK_LONG_LT", "nat_long_lt"},
+                {"TOK_LONG_GT", "nat_long_gt"}};
+            auto found = routines.find(t);
+            if(found == routines.end())
+                throw std::runtime_error("internal error: no native LONG code for " + t);
+            a("jsr\t" + found->second);
+            helpers.insert(found->second);
+        }
+    }
+
     // Generates the machine code of instruction i, returns the number of
     // instructions used.
     size_t gen(size_t i)
@@ -1827,6 +1945,11 @@ class native_gen
         auto &t = items[i].tok;
         operand o;
         cmp_kind k;
+        if(is_long_token(t))
+        {
+            gen_long(i, t);
+            return 1;
+        }
         // "PUSH_xxx" followed by an operation that uses the value
         if(push_operand(i, o))
         {
@@ -1889,6 +2012,17 @@ class native_gen
         }
         if(t == "TOK_COMP_0")
             return 1 + compare(i, C_NZ, operand());
+        if(t == "TOK_UDIV" || t == "TOK_UMOD" || t == "TOK_ULT" || t == "TOK_UGT")
+        {
+            flush();
+            std::string helper = t == "TOK_UDIV" ? "nat_udiv"
+                                 : t == "TOK_UMOD" ? "nat_umod"
+                                 : t == "TOK_ULT" ? "nat_ult"
+                                                  : "nat_ugt";
+            a("jsr\t" + helper);
+            helpers.insert(helper);
+            return 1;
+        }
         if(is_math(t))
         {
             flush();

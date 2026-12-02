@@ -1,0 +1,13 @@
+Name: TEXT length, STRING widening, printing, and capacity truncation
+Test: run
+Output:
+12
+HELLO, TEXT!
+1
+9
+1
+1
+TEXT
+5
+XXXXX
+255

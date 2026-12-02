@@ -1,5 +1,5 @@
 #
-# FastBasic - Fast basic interpreter for the Atari 8-bit computers
+# exBASIC - BASIC compiler for the Atari 8-bit computers
 # Copyright (C) 2017-2025 Daniel Serpell
 #
 # This program is free software; you can redistribute it and/or modify
@@ -75,7 +75,8 @@ EXTERN {
  E_REM, E_NUMBER_WORD, E_NUMBER_BYTE, E_EOL
  E_CAT_SET, E_CAT_ADD, E_CAT_END
  E_EXPR_END, E_FP_EXPR_END, E_THEN_LINE, E_LINE_ELSE, E_THEN_EMPTY
- E_DIM_B, E_DIM_W, E_DIM_F, E_ITEM_END, E_NEXT_UNKNOWN, E_NO_CMP, E_FRE_INT, E_SC_AND, E_SC_OR, E_SC_END
+ E_DIM_B, E_DIM_W, E_DIM_F, E_DIM_U, E_DIM_L, E_TYPE_U, E_TYPE_L
+ E_ITEM_END, E_NEXT_UNKNOWN, E_NO_CMP, E_FRE_INT, E_SC_AND, E_SC_OR, E_SC_END
  E_FOR_VAR, E_FOR_SET
  E_PUSH_LT, E_POP_LOOP, E_POP_REPEAT
  E_POP_IF, E_ELSEIF, E_EXIT_LOOP
@@ -83,6 +84,7 @@ EXTERN {
  E_CONST_STRING
  E_VAR_CREATE, E_VAR_SET_TYPE, E_LABEL_SET_TYPE
  E_VAR_WORD, E_VAR_SEARCH
+ E_STRING_MUTABLE
  E_LABEL, E_LABEL_DEF, E_LABEL_CREATE
  E_PUSH_VAR, E_POP_VAR
 }
@@ -100,6 +102,8 @@ SYMBOLS {
  VT_ARRAY_BYTE   = importzp
  VT_ARRAY_STRING = importzp
  VT_ARRAY_WORD   = importzp
+ VT_ARRAY_UWORD  = importzp
+ VT_ARRAY_LONG   = importzp
  VT_STRING       = importzp
  VT_WORD         = importzp
 
@@ -141,8 +145,12 @@ ADR_EXPR: string or variable
         STR_EXPR
         emit { TOK_VAR_LOAD, VT_ARRAY_WORD   } E_VAR_SEARCH
         emit { TOK_VAR_LOAD, VT_ARRAY_BYTE   } E_VAR_SEARCH
+        emit { TOK_VAR_LOAD, VT_ARRAY_UWORD  } E_VAR_SEARCH
+        emit { TOK_VAR_LOAD, VT_ARRAY_LONG   } E_VAR_SEARCH
         emit { TOK_NUM, VT_ARRAY_WORD   } E_LABEL
         emit { TOK_NUM, VT_ARRAY_BYTE   } E_LABEL
+        emit { TOK_NUM, VT_ARRAY_UWORD  } E_LABEL
+        emit { TOK_NUM, VT_ARRAY_LONG   } E_LABEL
         emit { TOK_VAR_ADDR } E_VAR_WORD
 
 USR_EXPR_MORE:
@@ -206,7 +214,7 @@ INSTR_START:
 
 # A string variable, as a pointer to the string (for the MID$ statement)
 STR_VAR_PTR: string variable
-        emit { TOK_VAR_LOAD, VT_STRING } E_VAR_SEARCH "$"
+        emit { TOK_VAR_LOAD, VT_STRING } E_VAR_SEARCH E_STRING_MUTABLE "$"
         ARRAY_STRING_ADDR emit TOK_DPEEK
 
 # Free memory: FRE(), FRE(0) or FRE(any expression).  The value can be more
@@ -391,7 +399,7 @@ VAR_WORD_LVALUE_SADDR: variable name
         emit TOK_VAR_SADDR E_VAR_WORD
 
 VAR_STR_LVALUE_SADDR: variable name
-        emit { TOK_VAR_SADDR, VT_STRING } E_VAR_SEARCH "$"
+        emit { TOK_VAR_SADDR, VT_STRING } E_VAR_SEARCH E_STRING_MUTABLE "$"
         ARRAY_STRING_ADDR emit TOK_SADDR
 
 VAR_WORD_SAVE: variable name
@@ -429,6 +437,18 @@ ARRAY_WORD_INDEX:
 ARRAY_WORD_ADDR:
         emit { TOK_VAR_LOAD, VT_ARRAY_WORD } E_VAR_SEARCH ARRAY_WORD_INDEX
         emit { TOK_NUM, VT_ARRAY_WORD } E_LABEL ARRAY_WORD_INDEX
+
+# UWORD arrays use the same two-byte addressing as WORD arrays.
+ARRAY_UWORD_ADDR:
+        emit { TOK_VAR_LOAD, VT_ARRAY_UWORD } E_VAR_SEARCH ARRAY_WORD_INDEX
+        emit { TOK_NUM, VT_ARRAY_UWORD } E_LABEL ARRAY_WORD_INDEX
+
+# LONG array address = base + four times the element index.
+ARRAY_LONG_ADDR:
+        emit { TOK_VAR_LOAD, VT_ARRAY_LONG } E_VAR_SEARCH EMIT_PUSH PAR_EXPR \
+             emit { TOK_USHL, TOK_USHL, TOK_ADD }
+        emit { TOK_NUM, VT_ARRAY_LONG } E_LABEL EMIT_PUSH PAR_EXPR \
+             emit { TOK_USHL, TOK_USHL, TOK_ADD }
 
 # String Arrays
 ARRAY_STRING_ADDR:
@@ -471,8 +491,16 @@ TYPE_WORD:
 TYPE_BYTE:
         "Byte" emit VT_ARRAY_BYTE
 
+TYPE_UWORD:
+        E_TYPE_U
+
+TYPE_LONG:
+        E_TYPE_L
+
 DIM_VAR_TYPE:
         "$" PAR_EXPR E_DIM_W emit { TOK_USHL, VT_ARRAY_STRING }
+        PAR_EXPR     E_DIM_L emit { TOK_USHL, TOK_USHL } TYPE_LONG
+        PAR_EXPR     E_DIM_U emit { TOK_USHL } TYPE_UWORD
         PAR_EXPR     E_DIM_B TYPE_BYTE
         PAR_EXPR     E_DIM_W emit { TOK_USHL } TYPE_WORD
         # Also allow creating non-array variables

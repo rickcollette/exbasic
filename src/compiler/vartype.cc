@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -39,6 +39,18 @@ VarType get_vartype(std::string t)
         return VT_STRING;
     if(t == "VT_FLOAT")
         return VT_FLOAT;
+    if(t == "VT_BLOB")
+        return VT_BLOB;
+    if(t == "VT_TEXT")
+        return VT_TEXT;
+    if(t == "VT_UWORD")
+        return VT_UWORD;
+    if(t == "VT_LONG")
+        return VT_LONG;
+    if(t == "VT_ARRAY_UWORD")
+        return VT_ARRAY_UWORD;
+    if(t == "VT_ARRAY_LONG")
+        return VT_ARRAY_LONG;
     return VT_UNDEF;
 }
 
@@ -54,12 +66,24 @@ std::string get_vt_name(enum VarType t)
         return "string array";
     case VT_ARRAY_FLOAT:
         return "float array";
+    case VT_ARRAY_UWORD:
+        return "uword array";
+    case VT_ARRAY_LONG:
+        return "long array";
     case VT_WORD:
         return "word";
     case VT_STRING:
         return "string";
     case VT_FLOAT:
         return "float";
+    case VT_BLOB:
+        return "blob";
+    case VT_TEXT:
+        return "text";
+    case VT_UWORD:
+        return "uword";
+    case VT_LONG:
+        return "long";
     case VT_UNDEF:
         break;
     }
@@ -74,9 +98,16 @@ int get_vt_size(enum VarType t)
     case VT_ARRAY_BYTE:
     case VT_ARRAY_STRING:
     case VT_ARRAY_FLOAT:
+    case VT_ARRAY_UWORD:
+    case VT_ARRAY_LONG:
     case VT_WORD:
     case VT_STRING:
+    case VT_BLOB:
+    case VT_TEXT:
+    case VT_UWORD:
         return 2;
+    case VT_LONG:
+        return 4;
     case VT_FLOAT:
         return 6;
     case VT_UNDEF:
@@ -94,11 +125,17 @@ bool var_type_is_array(enum VarType t)
     case VT_ARRAY_BYTE:
     case VT_ARRAY_STRING:
     case VT_ARRAY_FLOAT:
+    case VT_ARRAY_UWORD:
+    case VT_ARRAY_LONG:
         return true;
     case VT_UNDEF:
     case VT_WORD:
     case VT_STRING:
     case VT_FLOAT:
+    case VT_BLOB:
+    case VT_TEXT:
+    case VT_UWORD:
+    case VT_LONG:
         return false;
     }
     return false;
@@ -119,6 +156,10 @@ void labelType::set_type(std::string str)
         type = 129;
     else if(str == "VT_ARRAY_FLOAT")
         type = 130;
+    else if(str == "VT_ARRAY_UWORD")
+        type = 131;
+    else if(str == "VT_ARRAY_LONG")
+        type = 132;
     else
         throw std::runtime_error("invalid label type " + str);
 }

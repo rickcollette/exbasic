@@ -1,0 +1,4 @@
+Name: Function frame with more than 255 local variables
+Test: run
+Output:
+42

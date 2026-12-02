@@ -15,7 +15,7 @@ import remote_build
 
 class PackageReleaseTests(unittest.TestCase):
     def test_version_is_read_from_makefile(self) -> None:
-        self.assertEqual(package_release.read_version(), "1.0.0")
+        self.assertEqual(package_release.read_version(), remote_build.read_version())
 
 
 class RemoteBuildTests(unittest.TestCase):
@@ -63,6 +63,20 @@ class RemoteBuildTests(unittest.TestCase):
                     archive.addfile(member, io.BytesIO(payload))
             extracted = remote_build.extract_bundle(bundle, destination)
             self.assertEqual(extracted, [destination / "artifact.zip"])
+
+    def test_full_release_prunes_only_old_release_packages(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            current = root / "exbasic-1.2.1-linux-amd64.zip"
+            old = root / "exbasic-1.0.0-windows-amd64.zip"
+            unrelated = root / "notes.zip"
+            for path in (current, old, unrelated):
+                path.write_bytes(b"test")
+            removed = remote_build.prune_old_packages("1.2.1", root)
+            self.assertEqual(removed, [old])
+            self.assertTrue(current.is_file())
+            self.assertTrue(unrelated.is_file())
+            self.assertFalse(old.exists())
 
 
 class PublishReleaseTests(unittest.TestCase):

@@ -49,17 +49,16 @@ exbasic hello.bas
 Output:
 
 ```
-BAS compile 'hello.bas' to 'hello.asm'
-ASM assemble 'hello.asm' to 'hello.o'
-LINK hello.xex
-BAS compile 'hello.bas' to 'hello.asm'
-ASM assemble 'hello.asm' to 'hello.o'
-LINK hello.xex
+BAS compile 'hello.bas' to 'hello.asm.candidate-0'
+ASM assemble 'hello.asm.candidate-0' to 'hello.o.candidate-0'
+LINK hello.xex.candidate-0
+BAS generate 'hello.bas' to 'hello.asm.candidate-1'
+...
 ```
 
-The steps appear several times because, by default, the compiler builds
-the program with different amounts of machine code and keeps the
-smallest result.  See [Native code modes](#native-code-modes).
+Parsing and type checking happen once. By default, isolated candidate builds
+then try different native/extended-code selections and the compiler keeps the
+best linked-region result. See [Native code modes](#native-code-modes).
 
 ## Options
 
@@ -83,8 +82,14 @@ compiler with `invalid option '-x', try -h for help`.
 | `-n`                   | don't run the optimizer                                       |
 | `-I:`*path*            | add a folder to search for `INCLUDE` files                    |
 | `-g`                   | write the label file and the assembly listing                 |
-| `-keep`                | keep the intermediate files (implies `-g`)                    |
+| `-keep`                | keep intermediate files and legacy `.lbl`/`.lst` output       |
 | `-c`                   | only compile to assembly, don't assemble or link              |
+| `-module`              | compile a BASIC module to `.o` plus `.exi`                    |
+| `-module-path:`*path*  | add a folder searched for imported modules                    |
+| `-memory-report[:file]`| print or write the linked memory report                       |
+| `-memtop:`*address*    | override the inclusive target memory ceiling                  |
+| `-reserve-top:`*bytes* | reserve bytes immediately below `MEMTOP`                      |
+| `-run-workspace:`*a*`[,`*bytes*`]` | relocate and size the RUN loader workspace       |
 | `-l`                   | write an expanded listing of the source                       |
 | `-l:`*ext*             | same, with the given file extension                           |
 | `-ls`, `-ls:`*num*     | write an abbreviated listing with lines of *num* characters   |
@@ -118,7 +123,7 @@ exbasic -v
 Output:
 
 ```
-exBASIC 1.0.0 - based on FastBasic by Daniel Serpell (dmsc)
+exBASIC 1.0.0
 ```
 
 ### -t
@@ -185,12 +190,50 @@ Errors: `multiple '-o' option for the same file` if two `-o` options apply
 to the same file, and `option '-o' must supply a file name` if `-o` is the
 last argument.
 
+### -module and -module-path
+
+`-module` accepts one source beginning with `MODULE name` and writes a
+target-specific object plus a versioned `.exi` interface. With
+`-o lib/Math`, the outputs are `lib/Math.o` and `lib/Math.exi`.
+
+`IMPORT Math` searches the importing source directory, each
+`-module-path:` directory, and each `-I:` directory. The compiler verifies the
+interface ABI, target, and sibling object hash before linking the object. If
+the original source is present its hash is checked too, but source-free
+distribution of the `.exi`/`.o` pair is supported. See [Separately compiled
+BASIC modules](17-program-organization.md#separately-compiled-basic-modules).
+
+### -memory-report, -memtop, -reserve-top, and -run-workspace
+
+These options expose the target memory model:
+
+```text
+-memory-report
+-memory-report:file
+-memtop:$AFFF
+-reserve-top:1024
+-run-workspace:$0500,256
+```
+
+`-memory-report` prints a human-readable linked-memory summary; the optional
+file form writes it instead. `-memtop` overrides the target's inclusive Atari
+memory ceiling. `-reserve-top` removes that many bytes immediately below the
+resolved ceiling. At run time the effective ceiling uses the smaller of the
+machine's actual OS `MEMTOP` and the configured value, then applies the
+reservation.
+
+`-run-workspace` gives the address and optional byte size used by the `RUN`
+loader. The default size comes from the target. The address must be page
+aligned, the size must be at least 256 bytes, and the range must not overlap
+zero page, OS/hardware space, the loaded program, `COMMON`, or reserved
+memory. The same resolved values appear in `-memory-report` and debug JSON.
+
 ### -native:hot, -native:all, -no-native
 Select how much of the program is compiled to 6502 machine code.
 
 | Option        | Code compiled to machine code                              |
 |---------------|------------------------------------------------------------|
-| (none)        | builds with `-native:all`, `-native:hot` and a lean selection, with and without the extended instructions, and keeps the smallest |
+| (none)        | builds all/hot/lean candidates with and without extended instructions, then keeps the best linked-region score |
 | `-native:hot` | only the code that runs often                              |
 | `-native:all` | all the code that has a machine code version               |
 | `-no-native`  | nothing: the whole program is bytecode                     |
@@ -257,13 +300,14 @@ exbasic -I:../lib -I:../common game.bas
 ```
 
 ### -g
-Writes the label file and the assembly listings.
+Writes legacy labels/listings and versioned debug data.
 
 With `-g`, the linker writes a label file with the same name as the
 executable and the extension `.lbl`, and the assembler writes a listing
 for each assembled file, named like its object file with the extension
-`.lst` (for `game.bas`, `game.lst`).  These files are kept after the
-compilation.
+`.lst` (for `game.bas`, `game.lst`). It also writes `game.exdbg.json`,
+schema version 1. The compiler emits CA65 debug directives and consumes the
+selected LD65 map/debug output to record source address spans.
 
 The label file lists every symbol of the program with its address, one
 per line, in the format of the VICE emulator (`al 002507 .EXB_FREE`).  It
@@ -272,14 +316,20 @@ start and size of each memory segment and the symbols of the runtime.  It
 is used by debuggers such as Altirra to show symbols, by the `exbprof`
 profiler of the test suite and to measure the memory used by a program
 (see [Performance and Memory](20-performance-and-memory.md#measuring-memory)).
+The JSON adds source files and columns, scoped typed symbols, module
+visibility, native declarations, selected optimizer candidate and regions,
+globals, frames and their members, temporary pools, fixed buffers, known heap
+allocations, and reserved memory. Its schema is distributed as
+`compiler/exdbg.schema.json`.
 
 ### -keep
 Keeps the intermediate files.
 
 Normally the `.asm` and `.o` files are deleted after a successful
-compilation.  With `-keep` they stay.  `-keep` also turns on `-g`, so the
-`.lbl` and `.lst` files are written too.  The intermediate files are also
-kept when the compilation fails.
+compilation. With `-keep` they stay, and legacy `.lbl` and `.lst` files are
+written too. `-keep` alone does not request `.exdbg.json`; combine it with
+`-g` for structured debug data. Intermediate files are also kept when the
+compilation fails.
 
 ### -c
 Only compiles the exBASIC source to an assembly file.
@@ -433,7 +483,7 @@ and similar DOSes.  Use a higher address for a DOS that uses more memory,
 or a lower one when the program runs without DOS, to get more free
 memory.  A program whose start is below the DOS's MEMLO is not loaded: it
 prints `ERROR- 19` and returns to DOS (see [Appendix
-B](B-error-messages.md#error-6-not-loaded)).
+B](B-error-messages.md#error-19-not-loaded)).
 
 For cartridges, the code is always in the ROM at `$A000`; there `-S` sets
 the start of the RAM used for variables, arrays and strings, which is also
@@ -524,66 +574,42 @@ stay bytecode (see [Loops that gain
 little](20-performance-and-memory.md#loops-that-gain-little)).  It has no
 option of its own.
 
-Without a native option, the compiler builds the program six times, in
-this order: with `-native:all`, with `-native:hot` and with the lean
-selection, first with the extended instructions and then without them
-(only without them if `-no-ext` is given).  It notes the size of each
-output file and keeps the smallest.  On a tie it keeps the first one, the
-faster.  When the kept build is not the first one, it prints a message
-and builds the program again with that selection (unless it was the last
-build).  The message gives the size kept and the size of the first build,
-for example:
+Without a native option, the compiler parses and type-checks once, then
+generates six isolated candidates in this order: `-native:all`,
+`-native:hot`, and the lean selection, first with extended instructions and
+then without them (or only the no-extension forms when `-no-ext` is given).
+Each candidate has separate assembly, object, map, debug, and output
+artifacts, so a failed candidate cannot corrupt another.
+
+The compiler measures linked region usage, not file length. XEX targets
+score the configured `MAIN` region. The standard cartridge target scores
+used `ROM` first and used `RAM` second; this matters because every cartridge
+file is padded to 8 KB. Scores are compared lexicographically, and an exact
+tie keeps the earlier, faster candidate. The selected candidate's artifacts
+are copied to the normal output names without rebuilding it. A selection
+message can look like:
 
 ```
 Using machine code only for the code that runs often, without extended instructions (3904 bytes instead of 5467).
 Using machine code only where it saves time, without extended instructions (2995 bytes instead of 5071).
 ```
 
-The comparison uses the size of the `.xex` or `.rom` file.  The repeated
-builds happen only when the optimizer is on, the program has an exBASIC
-source and the compiler links (not with `-c`).  With `-native:hot`,
+Candidate generation happens only when the optimizer is on, the program has
+an exBASIC source and the compiler links (not with `-c`). With `-native:hot`,
 `-native:all` or `-no-native` the program is built once.
 
-When the program has a compile error, the compiler stops after the first
-build and reports the error once.
-
-The following table shows the effect of the modes on two sample programs
-(`samples/sieve.bas` and `samples/pi.bas`).  The size is the `.xex` file in
-bytes; the time is the number of 6502 cycles measured with `exbprof`.
-
-| Program   | Mode          | Size | Cycles      |
-|-----------|---------------|-----:|------------:|
-| sieve.bas | default (all) | 1434 |  27,139,888 |
-| sieve.bas | `-native:hot` | 1570 |  27,433,413 |
-| sieve.bas | `-no-native`  | 1443 | 100,521,491 |
-| pi.bas    | default (hot, no extended instructions) | 3904 |  47,034,906 |
-| pi.bas    | `-native:hot` | 4156 |  38,828,093 |
-| pi.bas    | `-native:all` | 5467 |  37,187,653 |
-| pi.bas    | `-no-native`  | 2761 | 100,703,282 |
-
-For the sieve, all machine code is the smallest build and also the
-fastest.  For the pi program, the default keeps the hot code without the
-extended instructions: it is 252 bytes smaller and 21% slower than
-`-native:hot`, and 1563 bytes smaller and 26% slower than `-native:all`.
+Compile and type errors are emitted once from the shared front end. Candidate
+assembler/linker diagnostics are captured separately.
 
 ## Automatic retries
 
-If the link fails, the compiler tries again with smaller code before
-reporting the error:
-
-1. If the extended instructions were on, it prints `LINK failed, retrying
-   without extended instructions.` and builds again with `-no-ext`.
-2. If that also fails and machine code was on, it prints `LINK failed,
-   retrying without machine code.` and builds again with `-no-native`
-   (and still without extended instructions).
-3. If the last build also fails, it stops with `exbasic: can't link file`.
-
-The retries handle two problems: a very big program that would use more
-than the 127 different bytecode instructions the interpreter supports, and
-a program that is a little too big for the memory available.  The retries
-are only done when the optimizer is on.  When a retry succeeds, the program
-is valid but slower than usual: compile with `-g` and check the messages if
-speed matters.
+The default candidate set already includes forms without extended
+instructions and with less native code. Failed candidates remain isolated;
+there is no rerun merely to recover an error message. If every candidate
+fails, the compiler reports one consolidated diagnostic based on the
+smallest linked-region overflow and includes relevant remedies such as
+reducing fixed data, changing the memory ceiling, or choosing a leaner mode.
+Explicit single-mode builds report their own assembler or linker failure.
 
 ## The build steps
 
@@ -636,6 +662,9 @@ routines.
 | `prog.rom`  | always (`atari-cart` target)  | 8 KB cartridge image                         |
 | `prog.lbl`  | with `-g` or `-keep`          | labels, in VICE format                       |
 | `prog.lst`  | with `-g` or `-keep`          | assembler listing of `prog.asm`              |
+| `prog.exdbg.json` | with `-g`                 | schema-v1 symbols, source map and memory data |
+| report name | with `-memory-report:file`     | human-readable linked memory report           |
+| `prog.o`, `prog.exi` | with `-module`         | target object and versioned BASIC interface   |
 | `prog.list` | with `-l` or `-ls`            | expanded or minimized BASIC listing          |
 | `prog.asm`  | deleted, kept with `-keep`, `-c` or on errors | generated assembly source    |
 | `prog.o`    | deleted, kept with `-keep` or on errors | assembled object file              |
@@ -660,6 +689,11 @@ lines starting with `#` are ignored.  The commands are:
 | `config`    | file name            | linker configuration; the last one read is used    |
 | `extension` | for example `.xex`   | extension of the output file                       |
 | `ca65`      | list of options      | options added to the assembler command             |
+| `memtop`    | inclusive address    | configured Atari memory ceiling                    |
+| `reserve-top` | byte count         | bytes unavailable immediately below `MEMTOP`       |
+| `run-workspace` | address [size]  | page-aligned `RUN` loader workspace                 |
+| `optimization-region` | name segments... | ordered linked segments used to score candidates |
+| `clear-optimization-regions` | none | removes inherited candidate scoring regions       |
 
 Any other command stops the compiler with `Bad key 'name' in target file
 'file'`.  These are the included target files:
@@ -676,6 +710,10 @@ config exbasic.cfg
 ca65 -tatari
 library exbasic.lib
 extension .xex
+memtop $BC1F
+reserve-top 0
+run-workspace $0600 $0100
+optimization-region MAIN JUMPTAB HEAP RUNTIME DATA BYTECODE CODE ALIGNDATA BSS HEAPA ENDMARK
 ```
 
 ```
@@ -684,6 +722,10 @@ include atari
 config exbasic-cart.cfg
 library exbasic-cart.lib
 extension .rom
+memtop $9C1F
+clear-optimization-regions
+optimization-region ROM JUMPTAB RUNTIME BYTECODE CODE ALIGNDATA INTERP@load DATA@load
+optimization-region RAM HEAP HEAPA DATA BSS ENDMARK
 ```
 
 The language itself is defined by the syntax files, so a new target can
@@ -844,7 +886,7 @@ Errors of the command line and of the files start with `exbasic:`:
 | `can't open output file 'name'`                      | the `.asm` file can't be written         |
 | `can't open listing file 'name'`                     | the listing file can't be written        |
 | `only one BASIC file can be linked into a program, 'x.bas' is the second one; add it with INCLUDE "x.bas" instead` | two BASIC files on the command line |
-| `prog.bas: too many variables, they use N bytes and the limit is 512 ...` | the variables need more than 512 bytes; use arrays |
+| linker region overflow diagnostic                     | globals, fixed buffers, code or runtime data do not fit the selected target |
 | `can't assemble file`                                | `ca65` reported an error                 |
 | `can't link file`                                    | `ld65` reported an error, after the retries |
 

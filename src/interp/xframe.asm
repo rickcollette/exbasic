@@ -1,5 +1,5 @@
 ;
-; exBASIC - BASIC compiler for the Atari 8-bit computers, based on FastBasic
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ;
 ; This program is free software; you can redistribute it and/or modify
 ; it under the terms of the GNU General Public License as published by
@@ -23,29 +23,25 @@
 ; linked into a combine executable.)
 ;
 
-; FRAME_SAVE / FRAME_LOAD: save and restore the variables of a recursive FUNC
+; FRAME_SAVE / FRAME_LOAD: save and restore a FUNC call frame
 ; ---------------------------------------------------------------------------
 ;
-; Both are followed by a count of variables, and for each variable the
-; variable number and the size in words (1, or 3 for floating point).
+; Both are followed by a 16-bit count of variables, and for each variable
+; the relocatable address and size in words (1, or 3 for floating point).
 ; FRAME_SAVE copies the variables to the frame stack, FRAME_LOAD copies them
 ; back, the compiler lists the variables in reverse order for FRAME_LOAD.
 ;
-; The frame stack is in the BSS segment, so it does not use space in the
-; program file.  On overflow, the program stops with a memory error.
+; Frames grow down from the effective target/OS memory ceiling while the
+; heap grows up.  Either side detects a collision and raises error 2.
 
-        .import         get_op_var, err_stack
-        .importzp       cptr, tmp1, tmp2, tmp3, next_instruction
-
-FRAME_SIZE = 512
-
-        .bss
-frame_stack:    .res    FRAME_SIZE
+        .import         get_op_var, err_nomem, frame_ptr
+        .importzp       cptr, tmp1, tmp2, tmp3, next_instruction, array_ptr
 
         .data
-frame_ptr:      .word   frame_stack + FRAME_SIZE
         ; Strings not used yet are saved as this empty string
 empty_str:      .byte   0
+frame_count:    .word   0
+frame_size:     .byte   0
 
         .segment        "RUNTIME"
 
@@ -62,7 +58,9 @@ empty_str:      .byte   0
         ; Reads the variable count and the frame pointer
 .proc   frame_start
         jsr     read_byte
-        sta     tmp3
+        sta     frame_count
+        jsr     read_byte
+        sta     frame_count+1
         lda     frame_ptr
         sta     tmp2
         lda     frame_ptr+1
@@ -73,7 +71,7 @@ empty_str:      .byte   0
         ; Reads a variable from the instruction stream: its address and a
         ; size code, 1 for integers, 3 for floating point and $80 for
         ; strings.  Returns in tmp1 the address of the data and in tmp3+1
-        ; the number of bytes to copy (0 means 256).  For strings the data
+; frame_size is the number of bytes to copy (0 means 256).  For strings the data
         ; is the string itself, its length plus one bytes: on save (C=1) the
         ; length is read from the string, on load (C=0) from the frame.
 .proc   frame_var
@@ -86,7 +84,7 @@ empty_str:      .byte   0
         bcs     string
         plp
         asl
-        sta     tmp3+1
+        sta     frame_size
         rts
 string: ldy     #1              ; The string address, 0 if not used yet
         lda     (tmp1), y
@@ -106,13 +104,13 @@ string: ldy     #1              ; The string address, 0 if not used yet
 load:   lda     (tmp2), y       ; Load: length in the frame
 size:   clc
         adc     #1
-        sta     tmp3+1
+        sta     frame_size
         rts
 .endproc
 
         ; Copies tmp3+1 bytes (0 = 256)
 .proc   copy_to_frame
-        ldy     tmp3+1
+        ldy     frame_size
 :       dey
         lda     (tmp1), y
         sta     (tmp2), y
@@ -122,7 +120,7 @@ size:   clc
 .endproc
 
 .proc   copy_from_frame
-        ldy     tmp3+1
+        ldy     frame_size
 :       dey
         lda     (tmp2), y
         sta     (tmp1), y
@@ -147,24 +145,29 @@ loop:   sec
         ; frame_ptr -= size (0 = 256)
         lda     tmp2
         sec
-        sbc     tmp3+1
+        sbc     frame_size
         sta     tmp2
         bcs     :+
         dec     tmp2+1
-:       ldx     tmp3+1
+:       ldx     frame_size
         bne     :+
         dec     tmp2+1
-:       ; Check for overflow
-        cmp     #<frame_stack
+:       ; Check for collision with the upward-growing heap.
+        cmp     array_ptr
         lda     tmp2+1
-        sbc     #>frame_stack
+        sbc     array_ptr+1
         bcc     overflow
         jsr     copy_to_frame
-        dec     tmp3
+        lda     frame_count
+        bne     :+
+        dec     frame_count+1
+:       dec     frame_count
+        lda     frame_count
+        ora     frame_count+1
         bne     loop
         jmp     frame_end
 overflow:
-        jmp     err_stack
+        jmp     err_nomem
 .endproc
 
 .proc   EXE_FRAME_LOAD
@@ -175,14 +178,19 @@ loop:   clc
         ; frame_ptr += size (0 = 256)
         lda     tmp2
         clc
-        adc     tmp3+1
+        adc     frame_size
         sta     tmp2
         bcc     :+
         inc     tmp2+1
-:       ldx     tmp3+1
+:       ldx     frame_size
         bne     :+
         inc     tmp2+1
-:       dec     tmp3
+:       lda     frame_count
+        bne     :+
+        dec     frame_count+1
+:       dec     frame_count
+        lda     frame_count
+        ora     frame_count+1
         bne     loop
         jmp     frame_end
 .endproc

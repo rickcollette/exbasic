@@ -1,5 +1,5 @@
 ;
-; FastBasic - Fast basic interpreter for the Atari 8-bit computers
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ; Copyright (C) 2017-2025 Daniel Serpell
 ;
 ; This program is free software; you can redistribute it and/or modify
@@ -27,12 +27,13 @@
 ; Clear Memory
 ; ------------
 
-        .export         clear_data, alloc_array, mem_set, mem_set_0
+        .export         clear_data, alloc_array, mem_set, mem_set_0, frame_ptr
         .import         err_nomem
         .export         CLEAR_DATA
         .exportzp       saved_cpu_stack, heap_top
 
         .import         putc, EXB_VARS, EXB_VARS_END, EXB_FREE
+        .import         __EXB_MEMTOP__, __EXB_RESERVE_TOP__
         .importzp       tmp1, array_ptr, move_dest
 
         .include        "target.inc"
@@ -53,12 +54,40 @@ saved_cpu_stack:
 heap_top:
         .res    1
 
+        .data
+; Frames grow downward from the same effective ceiling used by the heap.
+frame_ptr:
+        .word   0
+
 ;----------------------------------------------------------
 ; Following routines are part of the runtime
         .segment        "RUNTIME"
 
         ; Clears data pointers before starting the interpreter
 .proc   clear_data
+        ; MEMTOP is an exclusive OS ceiling.  The target/CLI value is an
+        ; inclusive Atari address, so convert it here and keep the smaller
+        ; of the configured ceiling and the machine's actual MEMTOP.  All
+        ; existing users of MEMTOP (FRE, arrays, graphics and RUN) then see
+        ; the same honest amount of available RAM.
+configured_top = __EXB_MEMTOP__ + 1 - __EXB_RESERVE_TOP__
+        lda     MEMTOP+1
+        cmp     #>configured_top
+        bcc     actual_top_is_lower
+        bne     use_configured_top
+        lda     MEMTOP
+        cmp     #<configured_top
+        bcc     actual_top_is_lower
+use_configured_top:
+        lda     #<configured_top
+        sta     MEMTOP
+        lda     #>configured_top
+        sta     MEMTOP+1
+actual_top_is_lower:
+        lda     MEMTOP
+        sta     frame_ptr
+        lda     MEMTOP+1
+        sta     frame_ptr+1
         ; Clear the variables, "allocating" them
         lda     #<EXB_VARS
         sta     array_ptr
@@ -99,6 +128,13 @@ heap_top:
 
         cpy     MEMTOP
         sbc     MEMTOP+1
+        bcs     nomem
+
+        ; The heap grows upward while call frames grow downward.
+        lda     array_ptr
+        cmp     frame_ptr
+        lda     array_ptr+1
+        sbc     frame_ptr+1
         bcs     nomem
 
         ; Must also end before the P/M graphics area (page in heap_top)

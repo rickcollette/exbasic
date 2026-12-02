@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -20,8 +20,11 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
+
+class parse;
 
 namespace syntax
 {
@@ -31,6 +34,62 @@ class sm_list;
 class compiler
 {
   public:
+    struct debug_variable
+    {
+        std::string name;
+        std::string scope;
+        std::string type;
+        std::string symbol;
+        int size;
+    };
+    struct debug_source_line
+    {
+        int generated_line;
+        std::string file;
+        int source_line;
+        int column_start = 1;
+        int column_end = 1;
+    };
+    struct debug_frame
+    {
+        struct member
+        {
+            std::string name;
+            std::string type;
+            std::string storage;
+            int offset = 0;
+            int size = 0;
+            int capacity = -1;
+        };
+        std::string routine;
+        int size = 0;
+        int temporary_pool = 0;
+        std::vector<member> members;
+    };
+    struct debug_fixed_buffer
+    {
+        std::string name;
+        std::string scope;
+        std::string type;
+        std::string symbol;
+        int capacity = 0;
+        int size = 0;
+    };
+    struct debug_native_declaration
+    {
+        std::string name;
+        std::string symbol;
+        std::string convention;
+        std::string result_type;
+        std::vector<std::string> parameter_types;
+    };
+    struct debug_module
+    {
+        std::string name;
+        std::string target;
+        std::string object;
+        std::vector<std::string> public_members;
+    };
     std::string segname;
     bool do_debug;
     bool optimize;
@@ -44,9 +103,31 @@ class compiler
     bool show_stats;
     bool show_text;
     unsigned short_text;
+    std::string module_target;
     std::vector<std::string> include_dirs;
+    std::vector<std::string> module_objects;
+    std::vector<std::string> imported_function_signatures;
+    std::vector<std::string> imported_global_names;
+    std::vector<std::string> imported_function_names;
+    bool module_object_mode = false;
+    bool suppress_module_expansion = false;
+    std::string module_object_name;
+    std::vector<std::string> debug_source_files;
+    std::vector<debug_source_line> debug_source_lines;
+    std::vector<debug_variable> debug_variables;
+    std::vector<debug_frame> debug_frames;
+    std::vector<debug_fixed_buffer> debug_fixed_buffers;
+    std::vector<debug_native_declaration> debug_native_declarations;
+    std::vector<debug_module> debug_modules;
 
     compiler();
+    bool has_parsed_program(const std::string &input_filename) const;
     int compile_file(std::string input_filename, std::string output_filename,
                      const syntax::sm_list &sl, std::string listing_filename);
+    int compile_module(std::string input_filename, std::string object_filename,
+                       std::string interface_filename, const syntax::sm_list &sl);
+
+  private:
+    std::shared_ptr<parse> parsed_program;
+    std::string parsed_program_input;
 };

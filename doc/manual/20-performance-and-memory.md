@@ -222,9 +222,11 @@ The best choice depends on the program, so by default the compiler builds
 the program six times: with `-native:all`, with `-native:hot` and with
 the lean selection (the hot code without the loops that gain little),
 each with and without the extended instructions (see
-[-no-ext](19-compiler-reference.md#-no-ext)).  It keeps the smallest
-executable, and on a tie the faster one (see [Native code
-modes](19-compiler-reference.md#native-code-modes)).  Memory is the first
+[-no-ext](19-compiler-reference.md#-no-ext)). It scores linked-region use,
+not output file length, and on an exact tie keeps the earlier, faster
+candidate (see [Native code modes](19-compiler-reference.md#native-code-modes)).
+XEX builds score `MAIN`; the standard cartridge scores `ROM`, then `RAM`, so
+padding every cartridge image to 8 KB cannot hide a real difference. Memory is the first
 concern: the build kept can be slower than another one that is only a
 little bigger.  The `-native:all` build is usually the fastest, and it
 wins when it is also the smallest or ties.  This happens more often than you may expect:
@@ -244,8 +246,8 @@ all machine code can be the smallest form.
 
 ### Choosing a mode
 
-- Use the default for most programs.  It keeps the smallest of the six
-  builds; integer loops that run often are still machine code.
+- Use the default for most programs. It keeps the best linked-region score
+  among the six builds; integer loops that run often are still machine code.
 - Use `-native:hot` or `-native:all` when speed matters more than memory.
   For `pi.bas` the default leaves out the extended instructions:
   `-native:hot` is 21% faster for 252 bytes more, and `-native:all` 26%
@@ -256,9 +258,9 @@ all machine code can be the smallest form.
   the games `carrera3d.bas` and `joyas.bas`, the default is already this
   build.
 
-If the program does not fit in memory, the compiler retries without the
-extended instructions and then without machine code (see [Automatic
-retries](19-compiler-reference.md#automatic-retries)).
+If candidates fail to link, their diagnostics stay isolated. If all fail,
+the compiler reports the smallest relevant overflow once (see [Candidate
+failures](19-compiler-reference.md#automatic-retries)).
 
 ### Helping the selection
 
@@ -290,13 +292,13 @@ use.
 
 ## Benchmarks
 
-The following figures compare exBASIC with the original FastBasic
-compiler on the same programs, run in the 6502 simulator of the test
+The following archived figures compare exBASIC with its bytecode-only
+predecessor on the same programs, run in the 6502 simulator of the test
 suite. "Cycles" are 6502 cycles to run the program (in millions); "RAM"
 is the memory used by the program in bytes, from the start address to
 `EXB_FREE` (code, runtime and variables, before arrays and strings).
 
-| Program                          | FastBasic cycles | FastBasic RAM | `-no-native` cycles | `-no-native` RAM | Default cycles | Default RAM | Speed vs FastBasic |
+| Program                          | Predecessor cycles | Predecessor RAM | `-no-native` cycles | `-no-native` RAM | Default cycles | Default RAM | Speed vs predecessor |
 |----------------------------------|-----------------:|------:|------:|------:|------:|------:|-----:|
 | Sieve of Eratosthenes            | 132.7 | 1298 | 100.5 | 1339 | 27.1 | 1330 | 4.9x |
 | Pi to 254 digits                 | 138.8 | 2340 | 100.7 | 2683 | 47.0 | 3826 | 3.0x |
@@ -307,23 +309,23 @@ is the memory used by the program in bytes, from the start address to
 | `PEEK` / `POKE`                  |   5.9 | 1032 |   4.6 | 1180 |  1.0 | 1003 | 6.1x |
 | `FUNC` calls and recursion       |     - |    -  |  17.5 | 1993 |  8.0 | 1990 |  -   |
 
-The `FUNC` benchmark has no FastBasic figure because FastBasic has no
+The `FUNC` benchmark has no predecessor figure because that compiler has no
 functions with parameters and results.  The floating point benchmark
 shows no gain: its time goes into the floating point routines.
 
-Even without machine code, exBASIC is faster than FastBasic for integer
+Even without machine code, exBASIC is faster than its predecessor for integer
 code, thanks to the extended instructions.  With the default machine code
 selection, integer programs run 1.5 to 6.1 times faster than with
-FastBasic.  Most of them use about as much memory as with FastBasic or
+the predecessor. Most use about as much memory as the predecessor or
 less: the error checks (division by zero, stack overflow, the BREAK key)
 take some memory, but the machine code needs no interpreter routines for
 the instructions it replaces.  The pi program is the exception: its
-machine code takes 1490 bytes more than FastBasic.
+machine code takes 1490 bytes more than the predecessor.
 
 Machine code makes bigger programs bigger.  The RAM used by the sample
 games and applications:
 
-| Program                  | FastBasic | `-no-native` | Default |
+| Program                  | Predecessor | `-no-native` | Default |
 |--------------------------|----------:|-------------:|--------:|
 | Carrera 3D (game)        |      2858 |         3073 |    2917 |
 | Joyas (game)             |      2854 |         3085 |    2958 |
@@ -338,13 +340,13 @@ they make the program smaller), the shorter machine code of `FOR` loops
 and the smaller runtime make these programs 120 to 1590 bytes smaller:
 Carrera 3D went from 4506 to 2917 bytes.
 
-### Against Atari BASIC, Altirra BASIC and FastBasic
+### Against Atari BASIC, Altirra BASIC and the predecessor
 
 These figures compare four BASICs on an emulated Atari 800XL (Altirra
 4.40).  The test machine has 64 KB of RAM, NTSC video, the Atari XL OS
 rev. 2 with its floating point routines, and no DOS.  The interpreters are
 Atari BASIC rev.  C and Altirra BASIC (the one built into the emulator).
-The compilers are FastBasic 4.7, with its integer target except for Ahl's
+The predecessor uses its integer target except for Ahl's
 benchmark, and exBASIC with its default options.  Each program is written
 the usual way for each BASIC with the same algorithm, and computes a check
 value.  All four BASICs give the same check value (except the accuracy
@@ -354,7 +356,7 @@ in normal use.
 
 Time in seconds:
 
-| Program                                  | Atari BASIC | Altirra BASIC | FastBasic | exBASIC | exBASIC vs Atari BASIC |
+| Program                                  | Atari BASIC | Altirra BASIC | Predecessor | exBASIC | exBASIC vs Atari BASIC |
 |------------------------------------------|------:|------:|------:|------:|-----:|
 | Sieve of Eratosthenes, 8191 flags | 210.9 | 129.8 | 11.92 | 2.39 | 88x |
 | Bubble sort, 200 numbers | 449.1 | 215.7 | 28.37 | 5.96 | 75x |
@@ -368,7 +370,7 @@ Time in seconds:
 
 Overall speed against Atari BASIC (geometric mean of the ratios):
 
-| Programs                        | Atari BASIC | Altirra BASIC | FastBasic | exBASIC |
+| Programs                        | Atari BASIC | Altirra BASIC | Predecessor | exBASIC |
 |---------------------------------|-----:|-----:|------:|------:|
 | All nine                        | 1.0x | 1.5x |  8.4x | 18.9x |
 | The seven without screen output | 1.0x | 1.6x | 15.2x | 42.8x |
@@ -377,11 +379,11 @@ How to read these figures:
 
 - **Integer code:** exBASIC is 30 to 107 times faster than Atari BASIC,
   22 to 67 times faster than Altirra BASIC, and 1.6 to 6.5 times faster
-  than FastBasic.
+  than the predecessor.
 - **Floating point (Ahl's benchmark):** the time goes into the floating
   point routines of the OS.  The two compilers are 5 times faster than
   Atari BASIC because they don't interpret the program text, but exBASIC
-  is not faster than FastBasic.  Altirra BASIC is faster than Atari BASIC
+  is not faster than the predecessor. Altirra BASIC is faster than Atari BASIC
   here because it has its own faster floating point code.
 - **Screen output (`PRINT`, graphics):** the OS draws the screen in all
   four BASICs, so they take nearly the same time.
@@ -392,7 +394,7 @@ BASIC's memory).  For the compilers it is the program, its runtime,
 variables, arrays and strings, from the start address (`$2000`) to the
 first free byte:
 
-| Program                                  | Atari BASIC | Altirra BASIC | FastBasic | exBASIC |
+| Program                                  | Atari BASIC | Altirra BASIC | Predecessor | exBASIC |
 |------------------------------------------|-----:|-----:|-----:|-----:|
 | Sieve of Eratosthenes, 8191 flags | 9072 | 9072 | 9487 | 9583 |
 | Bubble sort, 200 numbers | 2193 | 2192 | 1954 | 2319 |
@@ -406,7 +408,7 @@ first free byte:
 
 Free memory while the program runs (`FRE`), in bytes:
 
-| Program                                  | Atari BASIC | Altirra BASIC | FastBasic | exBASIC |
+| Program                                  | Atari BASIC | Altirra BASIC | Predecessor | exBASIC |
 |------------------------------------------|------:|------:|------:|------:|
 | Sieve of Eratosthenes, 8191 flags | 29103 | 29103 | 30480 | 30384 |
 | Bubble sort, 200 numbers | 35982 | 35983 | 38013 | 37648 |
@@ -422,25 +424,25 @@ How these memory figures compare:
 
 - **Program size:** a compiled program carries its own runtime, so a
   small program uses about 130 to 1280 bytes more in exBASIC than in
-  Atari BASIC.  Against FastBasic, exBASIC uses from 143 bytes less to 365
+  Atari BASIC. Against the predecessor, exBASIC uses from 143 bytes less to 365
   bytes more: the machine code of the integer loops and the error checks
   cost memory, while the smaller runtime saves it.
 - **Free memory:** even so, every program has more free memory compiled
   than in Atari BASIC: 510 to 1670 bytes more with exBASIC, and 600 to
-  2000 bytes more with FastBasic.  With no BASIC cartridge, the 8 KB from
+  2000 bytes more with the predecessor. With no BASIC cartridge, the 8 KB from
   `$A000` to `$BFFF` is RAM, which makes up for the runtime.
 - **With a DOS:** the figures above are without a DOS.  A DOS takes its
   memory from the interpreters' free memory, but not from a compiled
   program's while `MEMLO` stays below `$2000`, which adds 5 to 6 KB more
   to the compilers' advantage.
 - **File size:** a saved Atari BASIC program (`SAVE`) is 440 to 760
-  bytes.  A FastBasic executable is 1100 to 1700 bytes, and an exBASIC
+  bytes. A predecessor executable is 1100 to 1700 bytes, and an exBASIC
   executable 1260 to 2040 bytes.
 
 To run these benchmarks again, use `make bench` in the source tree.  It
 needs wine, Xvfb, Altirra, and the Atari XL OS and Atari BASIC ROM images
 (see `bench/bench.py`).  The programs are in `bench/atari` (Atari BASIC
-and Altirra BASIC), `bench/fastbasic` and `bench/exbasic`.
+and Altirra BASIC), `bench/upstream` and `bench/exbasic`.
 
 ## Memory
 
@@ -450,19 +452,19 @@ An executable is loaded at the start address, `$2000` by default (see
 [-S](19-compiler-reference.md#-s)).  From there up, memory holds:
 
 1. the interpreter jump table (2 bytes for each bytecode instruction the
-   program uses) and, in the same page if they fit, the variables;
+   program uses) and relocatable globals that fit its remaining page;
 2. the runtime: the routines of the instructions and statements the
    program uses, and nothing else;
 3. the bytecode and machine code of the program, including the `DATA`
    arrays;
-4. runtime data such as the `FUNC` frame stack (only in programs with
-   recursive functions);
+4. runtime data and frame bookkeeping;
 5. the variables, when they did not fit in the jump table page;
-6. then the free memory, from the label `EXB_FREE` up to `MEMTOP`.
+6. then free memory between the upward-growing heap at `EXB_FREE` and
+   downward-growing active function frames below the effective ceiling.
 
-Arrays and strings are allocated at run time in the free memory, from
-`EXB_FREE` up, by `DIM` and by the first assignment to each string.
-`MEMTOP` is set by the operating system below the screen memory, so it
+Dynamic arrays and legacy strings are allocated at run time from `EXB_FREE`
+up. Declared bounded buffers are fixed global storage or part of a function
+frame. `MEMTOP` is set by the operating system below the screen memory, so it
 depends on the graphics mode: a `GRAPHICS 8` screen takes about 8 KB more
 than the text screen.  Player/missile graphics also take memory below
 `MEMTOP`.  See [Memory and Machine Code](16-memory-and-machine-code.md)
@@ -470,9 +472,13 @@ for the full memory map.
 
 ### Measuring memory
 
-To measure the memory used by the program itself, compile it with `-g`
-and look at the label file.  The label `EXB_FREE` is the first free byte,
-and `__STARTADDRESS__` is the start address:
+The most complete measurement is `-memory-report[:file]`; it includes linked
+regions, globals, fixed buffers, per-call frames, temporary pools, configured
+ceilings, reservations, and the `RUN` workspace. The same structured facts
+are stored in `.exdbg.json` with `-g`.
+
+For a quick legacy measurement, compile with `-g` and look at the label file.
+The label `EXB_FREE` is the first heap byte, and `__STARTADDRESS__` is the start address:
 
 ```sh
 exbasic -g sieve.bas
@@ -491,9 +497,9 @@ The program uses `$2507 - $2000 = $507` = 1287 bytes. (Some labels appear
 twice in the file.)  The size of the `.xex` file is close to this number,
 plus a few bytes of headers and the zero page interpreter.
 
-To measure the memory left at run time, use `FRE()`.  It returns the bytes
-between the top of the allocated arrays and strings and `MEMTOP`, so it
-goes down as the program allocates them.  It is never shown negative:
+To measure the memory left at run time, use `FRE()`. It returns the bytes
+between the upward heap and the downward active-frame boundary, using
+`min(actual OS MEMTOP, configured MEMTOP)` and `reserve-top`. It is never shown negative:
 `PRINT FRE()` prints the real value, also above 32767 (see
 [FRE()](05-expressions.md#fre)):
 
@@ -502,7 +508,7 @@ goes down as the program allocates them.  It is never shown negative:
 PRINT "Free memory: "; FRE(); " bytes"
 ```
 
-Output (in the simulator, with `MEMTOP` at `$BC00`):
+Example output (the exact value depends on the linked program and target):
 
 ```
 Free memory: 40214 bytes
@@ -516,16 +522,20 @@ comparing `FRE()` before and after it, as in the next example.
 | Item                          | Memory                                                        |
 |-------------------------------|---------------------------------------------------------------|
 | integer variable              | 2 bytes in the variable area                                  |
+| `UWORD` variable              | 2 bytes in global storage or a frame                          |
+| `LONG` variable               | 4 bytes in global storage or a frame                          |
 | floating point variable       | 6 bytes in the variable area                                  |
-| string variable               | 2 bytes, plus 256 bytes allocated at its first assignment     |
+| string variable               | 2 bytes, plus 257 bytes allocated at its first assignment     |
 | `DIM A(N)` (word array)       | 2 bytes, plus 2 x (N + 1) bytes allocated by `DIM`            |
 | `DIM A(N) BYTE`               | 2 bytes, plus N + 1 bytes                                     |
 | `DIM A%(N)` (floating point)  | 2 bytes, plus 6 x (N + 1) bytes                               |
-| `DIM A$(N)` (string array)    | 2 bytes, plus 2 x (N + 1) bytes, plus 256 bytes for each element at its first assignment |
+| `DIM A$(N)` (string array)    | 2 bytes, plus 2 x (N + 1) bytes, plus 257 bytes for each element at its first assignment |
 | `DATA` array                  | its data, inside the program                                  |
 | `FUNC` parameters and `LOCAL` variables | like other variables of the same type               |
-| hidden string for `+`         | 256 bytes at its first use                                    |
-| recursion frame stack         | 512 bytes, only in programs with recursive `FUNC`s that have parameters or locals |
+| hidden string for `+`         | reusable routine temporary; shown in frame/debug metadata     |
+| function frames               | grow downward from the effective memory ceiling; one per active call |
+| `STRING(n)` fixed buffer      | descriptor plus `n + 2` bytes for capacity, length, and data  |
+| `TEXT(n)` / `BLOB(n)` buffer | descriptor plus 16-bit length/capacity and `n` data bytes      |
 
 These figures were measured with `FRE()`:
 
@@ -567,32 +577,28 @@ DIM Scores(99):         200
 DIM Flags(99) BYTE:     100
 DIM Speeds%(99):        600
 DIM Names$(9):          20
-Names$(1) = "ANA":     256
-Title$ = "HELLO":      256
+Names$(1) = "ANA":     257
+Title$ = "HELLO":      257
 Title$ = "WORLD":      0
 ```
 
 Notes:
 
-- A string always takes 256 bytes once assigned, whatever its length.  A
+- A legacy string always takes 257 bytes once assigned, whatever its length. A
   program with many string variables can run out of memory quickly; a
   `BYTE` array or a `DATA` array is much smaller for fixed text or tables.
-- Each chain of `+` in a statement builds its result in a hidden 256-byte
-  string.  The hidden strings are reused from one statement to the next,
-  but the main program and each `FUNC` that uses `+` have their own.  The
-  first `C$ = A$ + B$` of a program allocates 512 bytes: 256 for `C$`
-  and 256 for the hidden string.
-- The variable area has room for 256 two-byte slots (512 bytes).  Each
-  integer, string or array variable takes one slot and each floating point
-  variable three.  The parameters and local variables of every `FUNC` and
-  the hidden strings also take slots.  A program with too many variables
-  gives the compile error `too many variables, they use N bytes and the
-  limit is 512 ...`.
-- Recursion saves the parameters and locals of the recursive `FUNC` in
-  the 512-byte frame stack: 2 bytes for each integer, 6 for each floating
-  point value and the length of the text plus 1 for each string, per
-  level.  The 6502 stack limits the depth to about 95 levels; deeper
-  recursion stops with error 10 (`ERROR- 10`).  See [Functions](07-functions.md).
+- Simultaneously live `+` chains use separate hidden temporaries; subsequent
+  statements reuse the routine's pool. Function temporaries are frame-owned,
+  so nested and recursive calls cannot overwrite one another. A legacy
+  unknown-capacity temporary reserves 255 characters.
+- Globals have relocatable addresses and no fixed slot-count limit. Their
+  linked bytes appear in the memory report and are constrained by the target
+  regions.
+- Every active `FUNC` call has a downward-growing frame. The frame stores
+  2 bytes for each integer/reference, 6 for each floating-point value, and
+  up to length plus 1 for each by-value string. A heap/frame collision stops
+  with error 2; the 6502 and expression stacks may impose a shallower call
+  limit. See [Functions](07-functions.md).
 - When an allocation does not fit below `MEMTOP`, the program stops with
   error 2, `ERROR- 2` (see [Runtime errors](B-error-messages.md#runtime-errors)).
 
@@ -682,17 +688,18 @@ For speed:
 7. Move `PRINT`, string operations and floating point out of inner loops.
 8. Use `MOVE`, `-MOVE` and `MSET` to copy or fill memory instead of
    loops of `POKE`.
-9. Use the screen accelerator `EFAST` of the disk image when the program
-   prints a lot of text (see [Getting Started](02-getting-started.md)).
+9. When running under DOS, use a compatible screen accelerator if the
+   program prints a lot of text.
 10. Measure.  Use `exbprof` on the parts of the program that compute, and
     `TIME` on the real machine.
 
 For memory:
 
-1. Compile with `-g` and watch `EXB_FREE` as the program grows.
+1. Compile with `-memory-report` (and `-g` for structured debug data) and
+   watch linked regions, fixed buffers, and frame sizes as the program grows.
 2. Try `-no-native` on big programs, and compare the size and speed.
-3. Avoid many string variables and big string arrays; each string uses
-   256 bytes.
+3. Avoid many string variables and big string arrays; each assigned string uses
+   257 bytes.
 4. Keep constant data in `DATA` arrays.
-5. Store `FRE()` in a floating point variable to keep its exact value:
-   an integer variable prints values above 32767 as negative numbers.
+5. Store `FRE()` in a `LONG` or floating-point variable to keep values above
+   the signed `WORD` range exact.

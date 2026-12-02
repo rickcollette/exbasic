@@ -72,6 +72,7 @@ Opens an I/O channel on a device.
 
 ```
 OPEN #channel, mode, aux2, device$
+OPEN #channel, mode, aux2, device$ RESULT status
 ```
 Abbreviation: `O.`
 
@@ -85,7 +86,8 @@ Opens a channel on a device or file:
   ignore it; give 0.
 - _device$_: the device or file name, for example `"D:SCORES.DAT"`.
 
-`ERR()` is 1 if the channel was opened.  Common errors are 129 (channel
+The optional `RESULT status` stores the CIO result directly; `ERR()` remains
+compatible and receives the same value. `ERR()` is 1 if the channel was opened. Common errors are 129 (channel
 already open), 130 (no such device), 170 (file not found), 165 (bad
 file name) and 167 (file locked).
 
@@ -139,10 +141,12 @@ Closes an I/O channel.
 
 ```
 CLOSE #channel
+CLOSE #channel RESULT status
 ```
 Abbreviation: `CL.`
 
-Ends the use of _channel_.  For a file opened to write, the data still
+Ends the use of _channel_. Optional `RESULT status` stores the close status
+directly while preserving `ERR()`. For a file opened to write, the data still
 in the DOS buffer is written to the disk and the directory is updated,
 so check `ERR()` after closing a written file to be sure the data is
 on the disk.  Closing a channel that is not open is allowed and gives
@@ -268,7 +272,7 @@ PRINT
 Output:
 
 ```
-0 100 400 900 1600 
+0 100 400 900 1600
 ```
 
 ### GET #
@@ -277,6 +281,7 @@ Reads bytes from a channel.
 
 ```
 GET #channel, var [, var ...]
+GET #channel, var [, var ...] RESULT status
 ```
 Abbreviation: `GE.`
 
@@ -284,7 +289,8 @@ Reads one byte (0 to 255) from _channel_ for each variable.  A variable
 can be an integer variable or an element of a word or byte array.  EOL
 characters are read as normal bytes (155).
 
-`ERR()` is 1 if the byte was read.  At the end of the file it is 136 and
+Optional `RESULT status` stores the result of the final CIO call. `ERR()` is
+still set. It is 1 if the byte was read. At the end of the file it is 136 and
 the variable gets a meaningless value.  With several variables, `ERR()`
 is the result of the last one.
 
@@ -363,6 +369,7 @@ Reads a block of bytes from a channel into memory.
 
 ```
 BGET #channel, address, length
+BGET #channel, blob RESULT count [, status]
 ```
 Abbreviation: `BG.`
 
@@ -371,17 +378,24 @@ at _address_.  It is much faster than reading the bytes one by one with
 `GET #`.  Use [ADR()](16-memory-and-machine-code.md) to get the address
 of an array: `BGET #1, ADR(Table), 200`.
 
-_length_ is from 1 to 65535 (values above 32767 are written as negative
+_length_ is from 0 to 65535 (values above 32767 are written as negative
 numbers or in hexadecimal).  Make sure the memory area is large enough:
 `BGET` does not check, and writes over whatever is there.
 
-Do not use a _length_ of 0.  CIO treats a length of 0 as a request for a
-single byte, which `BGET` then discards.
+The BLOB form reads at most the declared capacity, updates `LEN(blob)` to the
+actual byte count, and returns that count directly. A zero capacity or raw
+length of zero returns count 0 and success without invoking CIO.
+
+```basic
+DIM Data AS BLOB(4096)
+BGET #1, Data RESULT Count, Status
+PRINT LEN(Data), Count, Status
+```
 
 `ERR()` is 1 if all the bytes were read.  If the file ends first, `ERR()`
 is 136 and only part of the block was read.  The number of bytes read is
-stored by CIO in the IOCB of the channel; read it with
-`DPEEK($348 + 16 * channel)`.
+stored by CIO in the IOCB of the channel. Prefer `RESULT Count, Status`; the
+legacy IOCB value remains available at `DPEEK($348 + 16 * channel)`.
 
 To read into a string, skip the length byte: `BGET #1, ADR(A$) + 1, 10`
 reads 10 bytes into the characters of `A$` (the string length is not
@@ -393,15 +407,17 @@ Writes a block of bytes from memory to a channel.
 
 ```
 BPUT #channel, address, length
+BPUT #channel, blob RESULT count [, status]
 ```
 Abbreviation: `BP.`
 
 Writes _length_ bytes from memory, starting at _address_, to
-_channel_.  `ERR()` is 1 if all the bytes were written.  The number of
-bytes written is in `DPEEK($348 + 16 * channel)`.
+_channel_. `ERR()` is 1 if all the bytes were written. The number of bytes
+written is returned directly by `RESULT Count, Status`, or remains available
+in `DPEEK($348 + 16 * channel)`.
 
-As with `BGET`, do not use a _length_ of 0: one undefined byte is
-written.
+The BLOB form writes the current `LEN(blob)`. Zero-length raw and BLOB
+operations return count 0 and success without invoking CIO.
 
 ```basic
 ' Save a word array as binary data and load it back
@@ -441,6 +457,7 @@ Sends any CIO command to a channel.
 
 ```
 XIO command, #channel, aux1, aux2, device$
+XIO command, #channel, aux1, aux2, device$ RESULT status
 ```
 Abbreviation: `X.`
 
@@ -454,7 +471,7 @@ parameters is the same as in Atari BASIC.
 - _device$_: a string passed as the buffer, usually the device or file
   name.
 
-`ERR()` gets the result.
+Optional `RESULT status` stores the result directly. `ERR()` also gets it.
 
 The common command codes:
 
@@ -513,13 +530,15 @@ Gets the current position in an open disk file.
 
 ```
 NOTE #channel, sector, byte
+NOTE #channel, sector, byte RESULT status
 ```
 (no abbreviation)
 
 Stores the current position of the file open on _channel_ in two integer
 variables (or word array elements): _sector_ gets the sector number and
 _byte_ the position of the byte in the sector.  Use the two values later
-with `POINT` to come back to this position.  `ERR()` gets the result.  `NOTE`
+with `POINT` to come back to this position. Optional `RESULT status` stores
+the result directly; `ERR()` is also set. `NOTE`
 is the CIO command 38 of DOS.
 
 Treat the values as a bookmark: store them and give them back unchanged.
@@ -531,12 +550,14 @@ Moves to a position in an open disk file.
 
 ```
 POINT #channel, sector, byte
+POINT #channel, sector, byte RESULT status
 ```
 Abbreviation: `POI.`
 
 Moves the file open on _channel_ to the position given by _sector_ and
-_byte_, two values returned by an earlier `NOTE` on the same file.  The
-next read or write starts there.  `ERR()` gets the result; a position that
+_byte_, two values returned by an earlier `NOTE` on the same file. The
+next read or write starts there. Optional `RESULT status` stores the result
+directly; `ERR()` is also set. A position that
 is not valid in the file gives an error, such as 166 or 171 with Atari
 DOS 2.  `POINT` is the CIO command 37 of DOS.  See the example in
 [NOTE and POINT](#note-and-point).

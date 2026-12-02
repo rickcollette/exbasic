@@ -12,7 +12,7 @@ number and the column, the message, and the line with a marker:
 
 ```
 b03.bas:1:11: parse error, expected: variable name but got 'SCORE'
-  PRINT Score 
+  PRINT Score
   -----------^
 ```
 
@@ -26,10 +26,9 @@ b03.bas:1:11: parse error, expected: variable name but got 'SCORE'
 - The exit code of the compiler is 1 (see [Messages and exit
   codes](19-compiler-reference.md#messages-and-exit-codes)).
 
-The compiler builds a program twice by default, to choose how much
-machine code to use (see [Native code
-modes](19-compiler-reference.md#native-code-modes)), but it stops after the
-first build when the program has an error, so each error is reported once.
+The compiler parses and type-checks once, so a source error is reported once.
+Only after that pass succeeds does it generate isolated optimizer candidates
+(see [Native code modes](19-compiler-reference.md#native-code-modes)).
 
 ## Reading "parse error, expected:" messages
 
@@ -111,12 +110,12 @@ BASICs](C-differences.md) for the exBASIC replacement.
 ### Incomplete expression
 
 ```basic
-Total = 
+Total =
 ```
 
 ```
 b01.bas:1:8: parse error, expected: floating point expression, integer expression, string expression
-  Total =  
+  Total =
   --------^
 ```
 
@@ -129,7 +128,7 @@ Total = 1 +
 
 ```
 b19.bas:1:11: parse error, expected: '(', '+', '-', floating point constant, variable or function, integer expression
-  Total = 1 + 
+  Total = 1 +
   -----------^
 ```
 
@@ -141,7 +140,7 @@ PRINT Score
 
 ```
 b03.bas:1:11: parse error, expected: variable name but got 'SCORE'
-  PRINT Score 
+  PRINT Score
   -----------^
 ```
 
@@ -171,7 +170,7 @@ Count = "TEN"
 
 ```
 b05.bas:1:13: parse error, expected: '<', '<=', '<>', '=', '>', '>=', comparison operator
-  Count = "TEN" 
+  Count = "TEN"
   -------------^
 ```
 
@@ -331,15 +330,12 @@ The largest size is 32767 for a `BYTE` array, 16383 for a word or string
 array and 5375 for a floating point array.  A size computed while the
 program runs is checked then (see [Error 9: bad DIM size](#error-9-bad-dim-size)).
 
-### Too many variables
+### Variables do not fit the target
 
-```
-exbasic: prog.bas: too many variables, they use 600 bytes and the limit is 512 (integer and string variables use 2 bytes, floating point 6); use arrays for big tables
-```
-
-All the variables, `FUNC` parameters, locals and hidden strings of `+`
-share an area of 512 bytes.  Use arrays for big tables of values, and
-`LOCAL` variables only where they are needed.
+Globals and fixed buffers use relocatable linked storage. If they exceed a
+target region, the compiler reports the linker overflow and the relevant
+memory remedies. `-memory-report` shows the selected candidate and region
+usage. Parameters and locals are instead accounted for in function frames.
 
 ### Expression too complex
 
@@ -456,7 +452,7 @@ c07.bas:4: FUNC 'BEEP' already defined at line 1
 | `RETURN value N must be string` (or `integer`, `floating point`) | the value has the wrong type for the `FUNC` |
 | `FUNC 'NAME' returns N value(s)` | `RETURN` with more values than the `FUNC` has results |
 | `RETURN needs a value in FUNC 'NAME'` | a `RETURN` without value in a `FUNC` that returns one |
-| `too many local variables in FUNC 'NAME'` | a recursive `FUNC` with more than 255 parameters and locals |
+| `function frame is too large` | parameters, locals, fixed buffers and hidden temporaries exceed the addressable target memory |
 
 ```basic
 FUNC Square(Value)
@@ -469,7 +465,7 @@ ENDFUNC
 
 ```
 c27.bas:3:10: RETURN needs a value in FUNC 'SQUARE'
-      RETURN 
+      RETURN
   ----------^
 ```
 
@@ -605,16 +601,15 @@ See [COMMON](17-program-organization.md#common).
 
 ## Assembler and linker errors
 
-After the compiler, `ca65` and `ld65` can report errors.  Their messages
-are printed as is, followed by `exbasic: can't assemble file` or
-`exbasic: can't link file`.  Before giving up on a link error, the
-compiler retries without extended instructions and without machine code
-(see [Automatic retries](19-compiler-reference.md#automatic-retries)), so
-the messages appear several times.
+After the compiler, `ca65` and `ld65` can report errors. In the default mode
+each candidate's diagnostics are captured separately. If every candidate
+fails, exBASIC emits one consolidated error based on the smallest relevant
+overflow rather than rerunning a candidate or repeating all linker output
+(see [Candidate failures](19-compiler-reference.md#automatic-retries)).
 
 | Message | Cause and fix |
 |---------|---------------|
-| `Segment 'RUNTIME' overflows memory area 'MAIN' by N bytes` and `Cannot generate most of the files due to memory area overflow` | the program does not fit between the start address and `$BC20`. Use `-no-native`, `-no-ext`, a lower `-S` address, or make the program smaller |
+| `Segment 'RUNTIME' overflows memory area 'MAIN' by N bytes` or a consolidated region-overflow message | the program exceeds the resolved target region. Use the reported remedy, `-memory-report`, a suitable memory ceiling/start address, or reduce code/fixed data |
 | `Unresolved external 'NAME'` | an `@NAME` symbol not exported by any assembly module |
 | `Missing memory area assignment for segment 'NAME'` | a `-s` segment or `DATA [segment]` not in the linker configuration |
 | `Cannot find config file 'name'` | the file given with `-C` does not exist |
@@ -737,9 +732,9 @@ Start
 ERROR- 10
 ```
 
-The same error appears when the 512-byte frame stack of the parameters
-and locals of recursive functions is full, and when too many values wait
-on the value stacks (see [Recursion](07-functions.md#recursion)).
+Error 10 still covers the fixed CPU and expression stacks. Function frames
+use target RAM instead; a collision with the upward-growing heap reports
+error 2 (see [Recursion](07-functions.md#recursion)).
 
 ### Error 11: division by zero
 

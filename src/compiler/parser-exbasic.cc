@@ -1,5 +1,5 @@
 /*
- * exBASIC - BASIC compiler for the Atari 8-bit computers, based on FastBasic
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,10 +25,9 @@
 //   ENDFUNC
 //
 // Parameters, named results and LOCAL variables are private variables of the
-// function (stored with a key that can't be a BASIC name).  If a function can
-// be called recursively (found from the call graph after parsing), its
-// private variables are saved on entry and restored on exit; other functions
-// don't pay that cost.
+// function (stored with a key that can't be a BASIC name). Every call saves
+// its private state in the downward-growing runtime frame area and restores
+// it on exit, so nested and recursive calls share the same memory model.
 //
 // Calling convention:
 //  - integer and string arguments are pushed in the interpreter stack, the
@@ -52,6 +51,15 @@ std::string exb_local_key(const std::string &func, const std::string &name)
     return "0" + std::to_string(func.size()) + "_" + func + "_" + name;
 }
 
+static std::string local_display_name(const std::string &key)
+{
+    if(key.empty() || key[0] != '0')
+        return key;
+    auto split = key.find('_');
+    auto length = std::stoul(key.substr(1, split - 1));
+    return key.substr(split + 1 + length + 1);
+}
+
 // Key of a typed name: the name with its type suffix
 static std::string vkey(const parse::typed_name &t);
 
@@ -72,12 +80,38 @@ std::string exb_var_key(parse &s, const std::string &name)
     return name;
 }
 
+static std::string typed_scope_key(const std::string &func, const std::string &name)
+{
+    return "\x1f" + func + "\x1f" + name;
+}
+
+std::string exb_typed_var_key(parse &s, const std::string &name)
+{
+    if(!s.cur_func.empty())
+    {
+        auto scoped = typed_scope_key(s.cur_func, name);
+        auto local = s.typed_vars.find(scoped);
+        if(local != s.typed_vars.end())
+            return local->second;
+    }
+    auto global = s.typed_vars.find(name);
+    return global == s.typed_vars.end() ? std::string() : global->second;
+}
+
 static std::string type_suffix(VarType t)
 {
     if(t == VT_STRING)
         return "$";
     if(t == VT_FLOAT)
         return "%";
+    if(t == VT_BLOB)
+        return "#";
+    if(t == VT_TEXT)
+        return "!";
+    if(t == VT_UWORD)
+        return "^";
+    if(t == VT_LONG)
+        return "&";
     return "";
 }
 
@@ -92,6 +126,14 @@ static std::string type_name(VarType t)
         return "string";
     if(t == VT_FLOAT)
         return "floating point";
+    if(t == VT_BLOB)
+        return "blob";
+    if(t == VT_TEXT)
+        return "text";
+    if(t == VT_UWORD)
+        return "uword";
+    if(t == VT_LONG)
+        return "long";
     return "integer";
 }
 
@@ -161,17 +203,83 @@ static void note_call(parse &s, const std::string &callee)
 
 // Parses a list of "name[$|%]" separated by commas. Returns false if there
 // is no name.
+static bool parse_decl_type(parse &s, VarType &type, std::string &text)
+{
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    if(name == "WORD")
+        type = VT_WORD;
+    else if(name == "UWORD")
+        type = VT_UWORD;
+    else if(name == "LONG")
+        type = VT_LONG;
+    else if(name == "STRING")
+        type = VT_STRING;
+    else if(name == "FLOAT")
+        type = VT_FLOAT;
+    else if(name == "BLOB")
+        type = VT_BLOB;
+    else if(name == "TEXT")
+        type = VT_TEXT;
+    else
+        return false;
+    text += name;
+    return true;
+}
+
+static bool parse_decl_name(parse &s, parse::typed_name &decl, std::string &text,
+                            bool allow_mode)
+{
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    if(allow_mode && (name == "BYREF" || name == "CONST"))
+    {
+        decl.mode = name == "BYREF" ? parse::PM_BYREF : parse::PM_CONST;
+        text += name + " ";
+        name.clear();
+        if(!s.get_ident(name))
+            return false;
+    }
+    decl.name = name;
+    text += name;
+
+    if(s.peek('$') || s.peek('%'))
+    {
+        decl.type = parse_suffix(s);
+        text += type_suffix(decl.type);
+    }
+    else
+    {
+        decl.type = VT_WORD;
+        auto before_as = s.pos;
+        std::string as;
+        if(s.get_ident(as) && as == "AS")
+        {
+            decl.explicit_type = true;
+            text += " AS ";
+            if(!parse_decl_type(s, decl.type, text))
+                return false;
+        }
+        else
+            s.pos = before_as;
+    }
+    if(decl.mode != parse::PM_VALUE && decl.type != VT_STRING && decl.type != VT_BLOB &&
+       decl.type != VT_TEXT)
+        return false;
+    return true;
+}
+
 static bool parse_name_list(parse &s, std::vector<parse::typed_name> &list,
-                            std::string &text)
+                            std::string &text, bool allow_mode = false)
 {
     while(1)
     {
-        std::string name;
-        if(!s.get_ident(name))
+        parse::typed_name decl;
+        if(!parse_decl_name(s, decl, text, allow_mode))
             return false;
-        auto t = parse_suffix(s);
-        list.push_back({name, t});
-        text += name + type_suffix(t);
+        list.push_back(decl);
         s.skipws();
         if(!s.peek(','))
             return true;
@@ -185,6 +293,7 @@ static std::string parse_header(parse &s, parse::func_info &f, std::string &text
 {
     if(!s.get_ident(f.name))
         return "expected FUNC name";
+    bool suffixed_name = s.peek('$') || s.peek('%');
     f.type = parse_suffix(s);
     text = f.name + type_suffix(f.type) + "(";
     s.skipws();
@@ -196,7 +305,7 @@ static std::string parse_header(parse &s, parse::func_info &f, std::string &text
         s.pos++;
     else
     {
-        if(!parse_name_list(s, f.params, text))
+        if(!parse_name_list(s, f.params, text, true))
             return "expected parameter name";
         s.skipws();
         if(!s.peek(')'))
@@ -206,10 +315,29 @@ static std::string parse_header(parse &s, parse::func_info &f, std::string &text
     text += ")";
     if(!at_statement_end(s))
     {
-        text += " ";
-        if(!parse_name_list(s, f.results, text))
-            return "expected result name";
-        f.named_results = true;
+        auto after_params = s.pos;
+        std::string as;
+        if(s.get_ident(as) && as == "AS")
+        {
+            if(suffixed_name)
+                return "a FUNC with an AS result type must not use a type suffix";
+            text += " AS ";
+            parse::typed_name result;
+            result.explicit_type = true;
+            if(!parse_decl_type(s, result.type, text))
+                return "expected result type after AS";
+            f.type = result.type;
+            f.results.push_back(result);
+            f.explicit_return_type = true;
+        }
+        else
+        {
+            s.pos = after_params;
+            text += " ";
+            if(!parse_name_list(s, f.results, text))
+                return "expected result name";
+            f.named_results = true;
+        }
         if(!at_statement_end(s))
             return "expected end of FUNC definition";
     }
@@ -224,9 +352,19 @@ std::string exb_register_func(parse &s, int line, bool returns_value)
     if(err.size())
         return err;
     f.line = line;
+    for(const auto &param : f.params)
+        if((param.type == VT_BLOB || param.type == VT_TEXT) && param.mode == parse::PM_VALUE)
+            return type_name(param.type) + " parameters must be declared BYREF or CONST";
+    for(const auto &result : f.results)
+        if(result.type == VT_BLOB || result.type == VT_TEXT)
+            return type_name(result.type) +
+                   " function results are not supported; pass it BYREF instead";
     if(s.funcs.count(f.name))
         return "FUNC '" + f.name + "' already defined at line " +
                std::to_string(s.funcs[f.name].line);
+    if(s.native_funcs.count(f.name))
+        return "FUNC '" + f.name + "' already declared NATIVE at line " +
+               std::to_string(s.native_funcs[f.name].line);
     // Check repeated names
     std::set<std::string> names;
     for(auto &p : f.params)
@@ -242,6 +380,11 @@ std::string exb_register_func(parse &s, int line, bool returns_value)
                    "' must have the type of its first result '" + f.results[0].name +
                    type_suffix(f.results[0].type) + "'";
     }
+    else if(f.explicit_return_type)
+    {
+        if(!returns_value)
+            return "FUNC '" + f.name + "' must return a value";
+    }
     else if(returns_value)
         f.results.push_back({std::string(), f.type});
     else if(f.type != VT_WORD)
@@ -252,6 +395,13 @@ std::string exb_register_func(parse &s, int line, bool returns_value)
         auto k = exb_local_key(f.name, vkey(p));
         create_var(s, k, p.type);
         f.locals.push_back(k);
+        if(p.explicit_type)
+            s.typed_vars[typed_scope_key(f.name, p.name)] = k;
+        if(p.mode != parse::PM_VALUE &&
+           (p.type == VT_STRING || p.type == VT_BLOB || p.type == VT_TEXT))
+            f.reference_locals.insert(k);
+        if(p.mode == parse::PM_CONST)
+            s.read_only_vars.insert(k);
     }
     if(f.named_results)
         for(auto &r : f.results)
@@ -259,17 +409,164 @@ std::string exb_register_func(parse &s, int line, bool returns_value)
             auto k = exb_local_key(f.name, vkey(r));
             create_var(s, k, r.type);
             f.locals.push_back(k);
+            if(r.explicit_type)
+                s.typed_vars[typed_scope_key(f.name, r.name)] = k;
         }
+    // Each result has a hidden frame member containing the address of the
+    // caller-owned destination for this invocation.
     for(size_t i = 0; i < f.results.size(); i++)
-        create_var(s, slot_key(f.name, i), f.results[i].type);
+    {
+        auto key = slot_key(f.name, i);
+        create_var(s, key, VT_WORD);
+        f.locals.push_back(key);
+    }
     s.funcs[f.name] = f;
     return std::string();
+}
+
+static bool take_keyword(parse &s, const std::string &expected)
+{
+    auto start = s.pos;
+    std::string word;
+    if(s.get_ident(word) && word == expected)
+        return true;
+    s.pos = start;
+    return false;
+}
+
+static bool parse_native_type(parse &s, VarType &type, std::string &name)
+{
+    if(!s.get_ident(name))
+        return false;
+    if(name == "WORD" || name == "ADDRESS")
+    {
+        type = VT_WORD;
+        return true;
+    }
+    if(name == "UWORD")
+    {
+        type = VT_UWORD;
+        return true;
+    }
+    return false;
+}
+
+static std::string parse_native_declaration(parse &s, parse::native_info &decl)
+{
+    if(!take_keyword(s, "NATIVE") || !take_keyword(s, "FUNC"))
+        return "expected NATIVE FUNC after DECLARE";
+    if(!s.get_ident(decl.name))
+        return "expected native function name";
+    if(s.peek('$') || s.peek('%'))
+        return "native function names do not use type suffixes";
+    if(!s.peek('('))
+        return "expected '(' after native function name";
+    s.pos++;
+    s.skipws();
+    std::set<std::string> names;
+    if(!s.peek(')'))
+    {
+        while(1)
+        {
+            parse::typed_name param;
+            if(!s.get_ident(param.name))
+                return "expected native parameter name";
+            if(!names.insert(param.name).second)
+                return "repeated native parameter name '" + param.name + "'";
+            if(!take_keyword(s, "AS"))
+                return "native parameters require AS WORD, AS UWORD, or AS ADDRESS";
+            std::string type;
+            if(!parse_native_type(s, param.type, type))
+                return "native parameters initially support only WORD, UWORD, and ADDRESS";
+            param.explicit_type = true;
+            decl.params.push_back(param);
+            if(!s.peek(','))
+                break;
+            s.pos++;
+            s.skipws();
+        }
+    }
+    if(!s.peek(')'))
+        return "expected ')' after native parameters";
+    s.pos++;
+    s.skipws();
+    if(take_keyword(s, "AS"))
+    {
+        std::string type;
+        if(!parse_native_type(s, decl.result_type, type) || type == "ADDRESS")
+            return "native results initially support only WORD or UWORD";
+        decl.returns_value = true;
+    }
+    if(!take_keyword(s, "AT"))
+        return "expected AT @symbol in native declaration";
+    if(!s.peek('@'))
+        return "expected '@' before native assembly symbol";
+    s.pos++;
+    if(!s.get_ident(decl.symbol))
+        return "expected native assembly symbol after '@'";
+    if(!take_keyword(s, "USING"))
+        return "expected USING LEGACY or USING FASTCALL";
+    std::string abi;
+    if(!s.get_ident(abi) || (abi != "LEGACY" && abi != "FASTCALL"))
+        return "native convention must be LEGACY or FASTCALL";
+    decl.abi = abi == "LEGACY" ? parse::NA_LEGACY : parse::NA_FASTCALL;
+    if(!at_statement_end(s))
+        return "unexpected text after native declaration";
+    return std::string();
+}
+
+std::string exb_register_native(parse &s, int line)
+{
+    parse::native_info decl;
+    auto error = parse_native_declaration(s, decl);
+    if(!error.empty())
+        return error;
+    decl.line = line;
+    if(s.funcs.count(decl.name))
+        return "native FUNC '" + decl.name + "' conflicts with FUNC defined at line " +
+               std::to_string(s.funcs[decl.name].line);
+    auto old = s.native_funcs.find(decl.name);
+    if(old != s.native_funcs.end())
+    {
+        if(old->second.line != line)
+            return "native FUNC '" + decl.name + "' already declared at line " +
+                   std::to_string(old->second.line);
+        return std::string();
+    }
+    s.native_funcs[decl.name] = decl;
+    return std::string();
+}
+
+bool exb_E_NATIVE_DECL(parse &s)
+{
+    auto start = s.pos;
+    if(!take_keyword(s, "NATIVE"))
+    {
+        s.pos = start;
+        return false;
+    }
+    s.pos = start;
+    parse::native_info decl;
+    auto error = parse_native_declaration(s, decl);
+    if(!error.empty())
+        throw parse_error(error, s.pos);
+    if(!s.native_funcs.count(decl.name))
+        throw parse_error("native declaration was not registered by the prescan", s.pos);
+    s.add_text(s.str.substr(start, s.pos - start));
+    return true;
 }
 
 // Emits code to set a variable to zero / empty string
 static void emit_zero(parse &s, const std::string &key, VarType t)
 {
-    if(t == VT_FLOAT)
+    if(t == VT_LONG)
+    {
+        s.emit_tok("TOK_VAR_SADDR");
+        s.emit_varn(key);
+        s.emit_tok("TOK_LONG_ZERO");
+        s.emit_tok("TOK_LONG_STORE");
+    }
+    else if(t == VT_FLOAT)
     {
         s.emit_tok("TOK_VAR_SADDR");
         s.emit_varn(key);
@@ -295,7 +592,15 @@ static void emit_zero(parse &s, const std::string &key, VarType t)
 // Emits code to copy variable "src" to "dst", both of type t.
 static void emit_copy(parse &s, const std::string &dst, const std::string &src, VarType t)
 {
-    if(t == VT_FLOAT)
+    if(t == VT_LONG)
+    {
+        s.emit_tok("TOK_VAR_SADDR");
+        s.emit_varn(dst);
+        s.emit_tok("TOK_LONG_LOAD");
+        s.emit_varn(src);
+        s.emit_tok("TOK_LONG_STORE");
+    }
+    else if(t == VT_FLOAT)
     {
         s.emit_tok("TOK_VAR_SADDR");
         s.emit_varn(dst);
@@ -318,6 +623,45 @@ static void emit_copy(parse &s, const std::string &dst, const std::string &src, 
         s.emit_varn(src);
         s.emit_tok("TOK_VAR_STORE");
         s.emit_varn(dst);
+    }
+}
+
+static void emit_result_destination(parse &s, const std::string &func, size_t index)
+{
+    s.emit_tok("TOK_VAR_LOAD");
+    s.emit_varn(slot_key(func, index));
+    s.emit_tok("TOK_SADDR");
+}
+
+static void emit_named_result(parse &s, const parse::func_info &f, size_t index)
+{
+    auto type = f.results[index].type;
+    auto source = exb_local_key(f.name, vkey(f.results[index]));
+    emit_result_destination(s, f.name, index);
+    if(type == VT_LONG)
+    {
+        s.emit_tok("TOK_LONG_LOAD");
+        s.emit_varn(source);
+        s.emit_tok("TOK_LONG_STORE");
+    }
+    else if(type == VT_FLOAT)
+    {
+        s.emit_tok("TOK_VAR_ADDR");
+        s.emit_varn(source);
+        s.emit_tok("TOK_FP_LOAD");
+        s.emit_tok("TOK_FP_STORE");
+    }
+    else if(type == VT_STRING)
+    {
+        s.emit_tok("TOK_VAR_LOAD");
+        s.emit_varn(source);
+        s.emit_tok("TOK_COPY_STR");
+    }
+    else
+    {
+        s.emit_tok("TOK_VAR_LOAD");
+        s.emit_varn(source);
+        s.emit_tok("TOK_DPOKE");
     }
 }
 
@@ -368,22 +712,28 @@ bool exb_E_FUNC_DEF(parse &s)
     s.cur_func = f.name;
     f.defined = true;
 
-    // Saves the private variables if the function is recursive, resolved
-    // after parsing by exb_finalize.
+    // Saves this call's frame, resolved after parsing by exb_finalize.
     s.emit_tok("TOK__FRAME_SAVE");
-    s.emit_word("fb_frame_" + f.name);
+    s.emit_word("eb_frame_" + f.name);
 
     // Pop parameters, in reverse order
     for(auto p = f.params.rbegin(); p != f.params.rend(); ++p)
     {
         auto k = exb_local_key(f.name, vkey(*p));
-        if(p->type == VT_FLOAT)
+        if(p->type == VT_LONG)
+        {
+            s.emit_tok("TOK_VAR_SADDR");
+            s.emit_varn(k);
+            s.emit_tok("TOK_LONG_POP");
+            s.emit_tok("TOK_LONG_STORE");
+        }
+        else if(p->type == VT_FLOAT)
         {
             s.emit_tok("TOK_VAR_SADDR");
             s.emit_varn(k);
             s.emit_tok("TOK_FP_STORE");
         }
-        else if(p->type == VT_STRING)
+        else if(p->type == VT_STRING && p->mode == parse::PM_VALUE)
         {
             s.emit_tok("TOK_VAR_SADDR");
             s.emit_varn(k);
@@ -396,6 +746,14 @@ bool exb_E_FUNC_DEF(parse &s)
             s.emit_tok("TOK_VAR_STORE");
             s.emit_varn(k);
         }
+    }
+    // Result destination pointers were pushed by the caller before the
+    // arguments. Store them in this invocation's frame in reverse order.
+    for(size_t i = f.results.size(); i-- > 0;)
+    {
+        s.emit_tok("TOK_POP");
+        s.emit_tok("TOK_VAR_STORE");
+        s.emit_varn(slot_key(f.name, i));
     }
     // Named results start as zero
     if(f.named_results)
@@ -418,14 +776,395 @@ bool exb_E_FUNC_LOCAL(parse &s)
     auto &f = s.funcs[s.cur_func];
     for(auto &v : list)
     {
+        if(v.type == VT_BLOB || v.type == VT_TEXT)
+            return s.loop_error("LOCAL " + type_name(v.type) +
+                                " needs owned capacity; use DIM name AS " +
+                                (v.type == VT_BLOB ? std::string("BLOB(n)") : std::string("TEXT(n)")) +
+                                " inside the FUNC or a BYREF/CONST parameter");
         auto k = exb_local_key(f.name, vkey(v));
         if(s.vars.count(k))
             return s.loop_error("'" + v.name + "' is already a local variable");
         create_var(s, k, v.type);
         f.locals.push_back(k);
+        if(v.explicit_type)
+            s.typed_vars[typed_scope_key(f.name, v.name)] = k;
         emit_zero(s, k, v.type);
     }
     s.add_text(text);
+    return true;
+}
+
+bool exb_E_TYPED_DIM(parse &s)
+{
+    auto start = s.pos;
+    if(!space_after_keyword(s))
+        return false;
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    if(!take_keyword(s, "AS"))
+    {
+        s.pos = start;
+        return false;
+    }
+    std::string type_name;
+    if(!s.get_ident(type_name) ||
+       (type_name != "WORD" && type_name != "UWORD" && type_name != "LONG" &&
+        type_name != "STRING" && type_name != "BLOB" && type_name != "TEXT"))
+        return s.loop_error("expected WORD, UWORD, LONG, STRING(n), TEXT(n), or BLOB(n) after AS");
+    if(type_name == "WORD" || type_name == "UWORD" || type_name == "LONG")
+    {
+        if(!at_statement_end(s))
+            return s.loop_error("unexpected text after scalar declaration");
+        auto scoped_name = s.cur_func.empty() ? name : typed_scope_key(s.cur_func, name);
+        auto raw_key = name + type_suffix(type_name == "WORD" ? VT_WORD
+                                              : type_name == "UWORD" ? VT_UWORD
+                                                                      : VT_LONG);
+        auto key = s.cur_func.empty() ? raw_key : exb_local_key(s.cur_func, raw_key);
+        if(s.typed_vars.count(scoped_name) || s.vars.count(key))
+            return s.loop_error("variable '" + name + "' is already declared");
+        VarType scalar_type = type_name == "WORD" ? VT_WORD
+                              : type_name == "UWORD" ? VT_UWORD
+                                                     : VT_LONG;
+        create_var(s, key, scalar_type);
+        s.typed_vars[scoped_name] = key;
+        if(!s.cur_func.empty())
+            s.funcs[s.cur_func].locals.push_back(key);
+        if(scalar_type == VT_LONG)
+        {
+            s.emit_tok("TOK_VAR_SADDR");
+            s.emit_varn(key);
+            s.emit_tok("TOK_LONG_ZERO");
+            s.emit_tok("TOK_LONG_STORE");
+        }
+        else
+        {
+            s.emit_tok("TOK_VAR_STORE_0");
+            s.emit_varn(key);
+        }
+        s.add_text(name + " AS " + type_name);
+        return true;
+    }
+    VarType var_type = type_name == "STRING" ? VT_STRING
+                       : type_name == "TEXT" ? VT_TEXT
+                                              : VT_BLOB;
+    if(!s.peek('('))
+        return s.loop_error("expected '(' after " + type_name);
+    s.pos++;
+    s.skipws();
+    size_t begin = s.pos;
+    while(s.pos < s.str.size() && std::isdigit((unsigned char)s.str[s.pos]))
+        s.pos++;
+    auto maximum = var_type == VT_STRING ? 255ul : 65533ul;
+    if(begin == s.pos)
+        return s.loop_error(type_name + " capacity must be a constant from 0 to " +
+                            std::to_string(maximum));
+    unsigned long capacity = maximum + 1;
+    try { capacity = std::stoul(s.str.substr(begin, s.pos - begin)); } catch(...) { }
+    s.skipws();
+    if(!s.peek(')') || capacity > maximum)
+        return s.loop_error(type_name + " capacity must be a constant from 0 to " +
+                            std::to_string(maximum));
+    s.pos++;
+    if(!at_statement_end(s))
+        return s.loop_error("unexpected text after bounded data declaration");
+    auto scoped_name = s.cur_func.empty() ? name : typed_scope_key(s.cur_func, name);
+    auto raw_key = var_type == VT_STRING ? name + "$"
+                   : var_type == VT_TEXT ? name + "!"
+                                         : name + "#";
+    auto key = s.cur_func.empty() ? raw_key : exb_local_key(s.cur_func, raw_key);
+    if(s.typed_vars.count(scoped_name) || s.vars.count(key))
+        return s.loop_error("variable '" + name + "' is already declared");
+    create_var(s, key, var_type);
+    s.typed_vars[scoped_name] = key;
+    s.bounded_buffers[key] = {var_type, unsigned(capacity)};
+    if(!s.cur_func.empty())
+    {
+        s.funcs[s.cur_func].locals.push_back(key);
+        s.add_text(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
+        return true;
+    }
+    auto buffer = var_symbol(key) + "_buffer";
+    s.emit_tok("TOK_VAR_SADDR");
+    s.emit_varn(key);
+    s.emit_tok("TOK_NUM");
+    s.emit_word(buffer + (var_type == VT_STRING ? "+1" : "+2"));
+    s.emit_tok("TOK_DPOKE");
+    s.add_text(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
+    return true;
+}
+
+bool exb_E_TYPED_STRING_VAR(parse &s)
+{
+    auto position = s.pos;
+    std::string name;
+    if(!s.get_ident(name) || s.peek('$'))
+    {
+        s.pos = position;
+        return false;
+    }
+    auto key = exb_typed_var_key(s, name);
+    if(key.empty() || !s.vars.count(key) || VarType(s.vars[key] & 0xFF) != VT_STRING)
+    {
+        s.pos = position;
+        return false;
+    }
+    s.emit_varn(key);
+    s.add_text(name);
+    s.add_s_var(name);
+    return true;
+}
+
+bool exb_E_TYPED_BLOB_VAR(parse &s)
+{
+    auto position = s.pos;
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    auto key = exb_typed_var_key(s, name);
+    if(key.empty() || !s.vars.count(key) || VarType(s.vars[key] & 0xFF) != VT_BLOB)
+    {
+        s.pos = position;
+        return false;
+    }
+    s.emit_varn(key);
+    s.add_text(name);
+    s.add_s_var(name);
+    return true;
+}
+
+bool exb_E_TYPED_TEXT_VAR(parse &s)
+{
+    auto position = s.pos;
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    auto key = exb_typed_var_key(s, name);
+    if(key.empty() || !s.vars.count(key) || VarType(s.vars[key] & 0xFF) != VT_TEXT)
+    {
+        s.pos = position;
+        return false;
+    }
+    s.emit_varn(key);
+    s.add_text(name);
+    s.add_s_var(name);
+    return true;
+}
+
+static bool typed_scalar_var(parse &s, VarType expected)
+{
+    auto position = s.pos;
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    auto key = exb_typed_var_key(s, name);
+    if(key.empty() || !s.vars.count(key) || VarType(s.vars[key] & 0xFF) != expected)
+    {
+        s.pos = position;
+        return false;
+    }
+    s.emit_varn(key);
+    s.add_text(name);
+    s.add_s_var(name);
+    return true;
+}
+
+bool exb_E_TYPED_UWORD_VAR(parse &s) { return typed_scalar_var(s, VT_UWORD); }
+bool exb_E_TYPED_LONG_VAR(parse &s) { return typed_scalar_var(s, VT_LONG); }
+
+static bool typed_integer_literal(parse &s, char suffix, uint64_t positive_max,
+                                  uint64_t negative_max, uint32_t &result)
+{
+    auto start = s.pos;
+    s.skipws();
+    auto token_start = s.pos;
+    bool negative = false;
+    if(s.pos < s.str.size() && s.str[s.pos] == '-')
+    {
+        negative = true;
+        s.pos++;
+    }
+    bool hex = s.pos < s.str.size() && s.str[s.pos] == '$';
+    if(hex)
+        s.pos++;
+    auto digits = s.pos;
+    uint64_t value = 0;
+    while(s.pos < s.str.size())
+    {
+        unsigned digit = 99;
+        char c = s.str[s.pos];
+        if(c >= '0' && c <= '9') digit = unsigned(c - '0');
+        else if(hex && c >= 'A' && c <= 'F') digit = unsigned(c - 'A' + 10);
+        else if(hex && c >= 'a' && c <= 'f') digit = unsigned(c - 'a' + 10);
+        else break;
+        if(digit >= (hex ? 16u : 10u)) break;
+        value = value * (hex ? 16u : 10u) + digit;
+        if(value > 0xFFFFFFFFull)
+        {
+            s.pos = start;
+            return false;
+        }
+        s.pos++;
+    }
+    if(s.pos == digits || s.pos >= s.str.size() || s.str[s.pos] != suffix ||
+       (suffix == 'U' && negative))
+    {
+        s.pos = start;
+        return false;
+    }
+    s.pos++;
+    if((!negative && value > positive_max) || (negative && value > negative_max))
+        throw parse_error(std::string(1, suffix) + " literal out of range", token_start);
+    result = negative ? uint32_t(0u - uint32_t(value)) : uint32_t(value);
+    s.add_text(s.str.substr(token_start, s.pos - token_start));
+    s.skipws();
+    return true;
+}
+
+bool exb_E_UWORD_LITERAL(parse &s)
+{
+    uint32_t value;
+    if(!typed_integer_literal(s, 'U', 65535, 0, value))
+        return false;
+    return s.emit_word(int(value));
+}
+
+bool exb_E_LONG_LITERAL(parse &s)
+{
+    uint32_t value;
+    if(!typed_integer_literal(s, 'L', 0xFFFFFFFFull, 0x80000000ull, value))
+        return false;
+    return s.emit_dword(value);
+}
+
+static bool parse_blob_name(parse &s, std::string &key)
+{
+    auto position = s.pos;
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    key = exb_typed_var_key(s, name);
+    if(key.empty() || !s.vars.count(key) || VarType(s.vars[key] & 0xFF) != VT_BLOB)
+    {
+        s.pos = position;
+        return false;
+    }
+    s.add_text(name);
+    s.add_s_var(name);
+    return true;
+}
+
+static void emit_blob_data_address(parse &s, const std::string &key)
+{
+    s.emit_tok("TOK_VAR_LOAD");
+    s.emit_varn(key);
+    s.emit_tok("TOK_PUSH");
+    s.emit_tok("TOK_BYTE");
+    s.emit_byte(2);
+    s.emit_tok("TOK_ADD");
+}
+
+bool exb_E_BLOB_BGET(parse &s)
+{
+    std::string key;
+    if(!parse_blob_name(s, key))
+        return false;
+    if(s.read_only_vars.count(key))
+        throw parse_error("CONST parameter '" + local_display_name(key) + "' is read-only",
+                          s.pos);
+    // Channel, data address, declared capacity.
+    s.emit_tok("TOK_PUSH");
+    emit_blob_data_address(s, key);
+    s.emit_tok("TOK_PUSH");
+    s.emit_tok("TOK_VAR_LOAD");
+    s.emit_varn(key);
+    s.emit_tok("TOK_PUSH");
+    s.emit_tok("TOK_BYTE");
+    s.emit_byte(2);
+    s.emit_tok("TOK_SUB");
+    s.emit_tok("TOK_DPEEK");
+    s.emit_tok("TOK_BGET");
+    // A partial read becomes the blob's new current length.
+    s.emit_tok("TOK_VAR_LOAD");
+    s.emit_varn(key);
+    s.emit_tok("TOK_SADDR");
+    s.emit_tok("TOK_NUM");
+    s.emit_word("IOCOUNT");
+    s.emit_tok("TOK_DPEEK");
+    s.emit_tok("TOK_DPOKE");
+    return true;
+}
+
+bool exb_E_BLOB_BPUT(parse &s)
+{
+    std::string key;
+    if(!parse_blob_name(s, key))
+        return false;
+    // Channel, data address, current blob length.
+    s.emit_tok("TOK_PUSH");
+    emit_blob_data_address(s, key);
+    s.emit_tok("TOK_PUSH");
+    s.emit_tok("TOK_VAR_LOAD");
+    s.emit_varn(key);
+    s.emit_tok("TOK_DPEEK");
+    s.emit_tok("TOK_BPUT");
+    return true;
+}
+
+bool exb_E_STRING_MUTABLE(parse &s)
+{
+    if(!s.code->empty() && s.code->back().is_varn())
+    {
+        const auto key = s.code->back().get_varname();
+        if(s.read_only_vars.count(key))
+            throw parse_error("CONST parameter '" + local_display_name(key) +
+                                  "' is read-only",
+                              s.pos);
+    }
+    return true;
+}
+
+bool exb_E_BOUNDED_ASSIGN_BEGIN(parse &s)
+{
+    s.bounded_assignment_capacity = -1;
+    s.bounded_assignment_name.clear();
+    s.bounded_assignment_type = VT_UNDEF;
+    if(!s.code->empty() && s.code->back().is_varn())
+    {
+        const auto key = s.code->back().get_varname();
+        auto found = s.bounded_buffers.find(key);
+        if(found != s.bounded_buffers.end() &&
+           (found->second.type == VT_STRING || found->second.type == VT_TEXT))
+        {
+            s.bounded_assignment_capacity = int(found->second.capacity);
+            s.bounded_assignment_name = key;
+            s.bounded_assignment_type = found->second.type;
+        }
+    }
+    s.bounded_assignment_expr_start = s.code->size();
+    return true;
+}
+
+bool exb_E_BOUNDED_ASSIGN_END(parse &s)
+{
+    if(s.bounded_assignment_capacity >= 0 &&
+       s.code->size() == s.bounded_assignment_expr_start + 2)
+    {
+        auto &token = (*s.code)[s.bounded_assignment_expr_start];
+        auto &value = (*s.code)[s.bounded_assignment_expr_start + 1];
+        if(token.is_tok("TOK_CSTRING") && value.is_string() &&
+           value.get_str().size() > size_t(s.bounded_assignment_capacity))
+            throw parse_error("constant string assigned to '" +
+                                  s.bounded_assignment_name.substr(
+                                      0, s.bounded_assignment_name.size() - 1) +
+                                  "' is " + std::to_string(value.get_str().size()) +
+                                  " bytes, exceeding its " +
+                                  (s.bounded_assignment_type == VT_TEXT ? "TEXT(" : "STRING(") +
+                                  std::to_string(s.bounded_assignment_capacity) + ") capacity",
+                              s.pos);
+    }
+    s.bounded_assignment_capacity = -1;
+    s.bounded_assignment_type = VT_UNDEF;
     return true;
 }
 
@@ -454,12 +1193,11 @@ bool exb_E_FUNC_END(parse &s)
     s.emit_label(l + "_x");
     if(f.named_results)
         for(size_t i = 0; i < f.results.size(); i++)
-            emit_copy(s, slot_key(f.name, i), exb_local_key(f.name, vkey(f.results[i])),
-                      f.results[i].type);
+            emit_named_result(s, f, i);
     // Return point: restore private variables and return
     s.emit_label(l + "_r");
     s.emit_tok("TOK__FRAME_LOAD");
-    s.emit_word("fb_frame_" + f.name);
+    s.emit_word("eb_frame_" + f.name);
     s.emit_tok("TOK_RET");
     auto p = s.pop_loop(LT_BLOCK);
     if(p.empty())
@@ -495,19 +1233,25 @@ static bool ret_is(parse &s, VarType t)
 }
 
 bool exb_E_RET_INT(parse &s) { return ret_is(s, VT_WORD); }
+bool exb_E_RET_UWORD(parse &s) { return ret_is(s, VT_UWORD); }
+bool exb_E_RET_LONG(parse &s) { return ret_is(s, VT_LONG); }
 bool exb_E_RET_STR(parse &s) { return ret_is(s, VT_STRING); }
 bool exb_E_RET_FP(parse &s) { return ret_is(s, VT_FLOAT); }
 
 static bool ret_value(parse &s, VarType t)
 {
     heal_ret(s);
-    if(t != VT_FLOAT)
+    if(t == VT_LONG)
+        s.emit_tok("TOK_LONG_PUSH");
+    else if(t != VT_FLOAT)
         s.emit_tok("TOK_PUSH");
     s.ret_vals.push_back({t, s.code->size()});
     return true;
 }
 
 bool exb_E_RET_VI(parse &s) { return ret_value(s, VT_WORD); }
+bool exb_E_RET_VU(parse &s) { return ret_value(s, VT_UWORD); }
+bool exb_E_RET_VL(parse &s) { return ret_value(s, VT_LONG); }
 bool exb_E_RET_VS(parse &s) { return ret_value(s, VT_STRING); }
 bool exb_E_RET_VF(parse &s) { return ret_value(s, VT_FLOAT); }
 
@@ -545,27 +1289,27 @@ bool exb_E_FUNC_RETURN(parse &s)
     // Values are in the stacks, store into the result slots in reverse order
     for(size_t i = n; i-- > 0;)
     {
-        auto k = slot_key(f.name, i);
-        if(f.results[i].type == VT_FLOAT)
+        emit_result_destination(s, f.name, i);
+        if(f.results[i].type == VT_LONG)
         {
-            s.emit_tok("TOK_VAR_SADDR");
-            s.emit_varn(k);
+            s.emit_tok("TOK_LONG_POP");
+            s.emit_tok("TOK_LONG_STORE");
+        }
+        else if(f.results[i].type == VT_FLOAT)
+        {
             s.emit_tok("TOK_FP_STORE");
         }
         else if(f.results[i].type == VT_STRING)
         {
             // Copy the text: the value can be a private string, which is
             // restored when the FUNC returns
-            s.emit_tok("TOK_VAR_SADDR");
-            s.emit_varn(k);
             s.emit_tok("TOK_POP");
             s.emit_tok("TOK_COPY_STR");
         }
         else
         {
             s.emit_tok("TOK_POP");
-            s.emit_tok("TOK_VAR_STORE");
-            s.emit_varn(k);
+            s.emit_tok("TOK_DPOKE");
         }
     }
     emit_for_exits(s);
@@ -609,10 +1353,21 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
             return false;
         t = VT_WORD;
         break;
-    case parse::FC_STRING:
-        if(!s.peek('$'))
+    case parse::FC_UWORD:
+        if(s.peek('$') || s.peek('%'))
             return false;
-        s.pos++;
+        t = VT_UWORD;
+        break;
+    case parse::FC_LONG:
+        if(s.peek('$') || s.peek('%'))
+            return false;
+        t = VT_LONG;
+        break;
+    case parse::FC_STRING:
+        if(s.peek('$'))
+            s.pos++;
+        else if(!f.explicit_return_type)
+            return false;
         t = VT_STRING;
         break;
     case parse::FC_FLOAT:
@@ -622,7 +1377,10 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
         t = VT_FLOAT;
         break;
     default:
-        t = parse_suffix(s);
+        if(f.explicit_return_type && !s.peek('$') && !s.peek('%'))
+            t = f.type;
+        else
+            t = parse_suffix(s);
         break;
     }
     if(t != f.type)
@@ -630,7 +1388,8 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
     s.skipws();
     if(!s.peek('('))
         return false;
-    if(kind == parse::FC_INT || kind == parse::FC_STRING || kind == parse::FC_FLOAT)
+    if(kind == parse::FC_INT || kind == parse::FC_UWORD || kind == parse::FC_LONG ||
+       kind == parse::FC_STRING || kind == parse::FC_FLOAT)
     {
         // A FUNC name can only be a function call, so these are always errors
         if(f.results.empty())
@@ -649,18 +1408,178 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
                                 std::to_string(f.results.size()) + " value(s), but there are " +
                                 std::to_string(s.multi_targets.size()) + " variables");
     }
-    s.fcalls.push_back({name, kind, start, {}});
+
+    // Allocate return storage at this call site. A call in a FUNC places the
+    // storage in that caller's frame; a call in MAIN gets a private global.
+    // The callee receives the addresses before its ordinary arguments.
+    std::vector<std::string> result_keys;
+    auto caller = current_routine(s);
+    std::string slot_shape = caller + "|" + name + "|" + std::to_string(int(kind));
+    for(const auto &active : s.fcalls)
+        slot_shape += "|" + active.name + ":" + std::to_string(active.args.size());
+    auto inserted = s.call_result_slots.emplace(slot_shape, s.call_result_id + 1);
+    if(inserted.second)
+        ++s.call_result_id;
+    unsigned call_id = inserted.first->second;
+    for(size_t i = 0; i < f.results.size(); i++)
+    {
+        auto hidden = std::to_string(call_id) + "C" + std::to_string(i) + "R" +
+                      type_suffix(f.results[i].type);
+        auto key = exb_local_key(caller, hidden);
+        create_var(s, key, f.results[i].type);
+        if(!caller.empty())
+        {
+            auto &locals = s.funcs[caller].locals;
+            if(std::find(locals.begin(), locals.end(), key) == locals.end())
+                locals.push_back(key);
+        }
+        result_keys.push_back(key);
+        s.emit_tok("TOK_VAR_ADDR");
+        s.emit_varn(key);
+        s.emit_tok("TOK_PUSH");
+    }
+    s.fcalls.push_back({name, kind, start, {}, result_keys});
     s.add_text(name + type_suffix(t));
     return true;
 }
 
 bool exb_E_FCALL_I(parse &s) { return fcall_start(s, parse::FC_INT); }
+bool exb_E_FCALL_U(parse &s) { return fcall_start(s, parse::FC_UWORD); }
+bool exb_E_FCALL_L(parse &s) { return fcall_start(s, parse::FC_LONG); }
 bool exb_E_FCALL_S(parse &s) { return fcall_start(s, parse::FC_STRING); }
 bool exb_E_FCALL_F(parse &s) { return fcall_start(s, parse::FC_FLOAT); }
 bool exb_E_FCALL_STMT(parse &s) { return fcall_start(s, parse::FC_STATEMENT); }
 bool exb_E_FCALL_MULTI(parse &s) { return fcall_start(s, parse::FC_MULTI); }
 
-static bool arg_is(parse &s, VarType t)
+static void heal_native_calls(parse &s)
+{
+    while(!s.native_calls.empty() && s.native_calls.back().start >= s.pos)
+        s.native_calls.pop_back();
+}
+
+static size_t live_native_args(parse &s, parse::native_call_ctx &call)
+{
+    while(!call.args.empty() && call.args.back() > s.code->size())
+        call.args.pop_back();
+    return call.args.size();
+}
+
+static bool native_call_start(parse &s, bool statement, VarType expected = VT_UNDEF)
+{
+    heal_native_calls(s);
+    s.skipws();
+    auto start = s.pos;
+    std::string name;
+    if(!s.get_ident(name))
+        return false;
+    auto found = s.native_funcs.find(name);
+    if(found == s.native_funcs.end())
+        return false;
+    auto &decl = found->second;
+    if(!statement && !decl.returns_value)
+        throw parse_error("native FUNC '" + name + "' does not return a value", start);
+    if(!statement && decl.result_type != expected)
+    {
+        s.pos = start;
+        return false;
+    }
+    if(!s.peek('('))
+        return false;
+    s.emit_tok("TOK_NUM");
+    s.emit_word(decl.symbol);
+    s.emit_tok("TOK_USR_ADDR");
+    s.native_calls.push_back({name, statement, start, {}});
+    s.add_text(name);
+    return true;
+}
+
+bool exb_E_NCALL_I(parse &s) { return native_call_start(s, false, VT_WORD); }
+bool exb_E_NCALL_U(parse &s) { return native_call_start(s, false, VT_UWORD); }
+bool exb_E_NCALL_STMT(parse &s) { return native_call_start(s, true); }
+
+bool exb_E_NARG_INT(parse &s)
+{
+    heal_native_calls(s);
+    if(s.native_calls.empty())
+        return false;
+    auto &call = s.native_calls.back();
+    auto &decl = s.native_funcs[call.name];
+    auto index = live_native_args(s, call);
+    if(index >= decl.params.size())
+        return s.loop_error("native FUNC '" + decl.name + "' needs " +
+                            std::to_string(decl.params.size()) + " argument(s)");
+    return decl.params[index].type == VT_WORD;
+}
+
+bool exb_E_NARG_UWORD(parse &s)
+{
+    heal_native_calls(s);
+    if(s.native_calls.empty())
+        return false;
+    auto &call = s.native_calls.back();
+    auto &decl = s.native_funcs[call.name];
+    auto index = live_native_args(s, call);
+    if(index >= decl.params.size())
+        return s.loop_error("native FUNC '" + decl.name + "' needs " +
+                            std::to_string(decl.params.size()) + " argument(s)");
+    return decl.params[index].type == VT_UWORD;
+}
+
+bool exb_E_NARG_NEXT(parse &s)
+{
+    heal_native_calls(s);
+    if(s.native_calls.empty())
+        return false;
+    auto &call = s.native_calls.back();
+    auto &decl = s.native_funcs[call.name];
+    auto index = live_native_args(s, call);
+    if(decl.abi == parse::NA_LEGACY)
+        s.emit_tok("TOK_USR_PARAM");
+    else if(index == 0)
+        s.emit_tok("TOK_PUSH");
+    else
+        s.emit_tok("TOK_USR_PARAM");
+    call.args.push_back(s.code->size());
+    return true;
+}
+
+bool exb_E_NARG_BAD(parse &s)
+{
+    heal_native_calls(s);
+    s.skipws();
+    if(s.native_calls.empty() || s.peek(')'))
+        return false;
+    auto &call = s.native_calls.back();
+    auto &decl = s.native_funcs[call.name];
+    auto index = live_native_args(s, call);
+    if(index >= decl.params.size())
+        return false;
+    throw parse_error("argument " + std::to_string(index + 1) + " of native FUNC '" +
+                           decl.name + "' must be WORD, UWORD, or ADDRESS",
+                      s.pos);
+}
+
+bool exb_E_NCALL_END(parse &s)
+{
+    heal_native_calls(s);
+    if(s.native_calls.empty())
+        return false;
+    auto call = s.native_calls.back();
+    auto &decl = s.native_funcs[call.name];
+    auto count = live_native_args(s, call);
+    if(count != decl.params.size())
+        throw parse_error("native FUNC '" + decl.name + "' needs " +
+                              std::to_string(decl.params.size()) + " argument(s), got " +
+                              std::to_string(count),
+                          s.pos);
+    if(decl.abi == parse::NA_FASTCALL && count)
+        s.emit_tok("TOK_POP");
+    s.emit_tok("TOK_USR_CALL");
+    s.native_calls.pop_back();
+    return true;
+}
+
+static bool arg_is(parse &s, VarType t, parse::param_mode mode = parse::PM_VALUE)
 {
     heal_calls(s);
     if(s.fcalls.empty())
@@ -671,14 +1590,22 @@ static bool arg_is(parse &s, VarType t)
     if(i >= f.params.size())
         return s.loop_error("FUNC '" + f.name + type_suffix(f.type) + "' needs " +
                             std::to_string(f.params.size()) + " argument(s)");
-    if(f.params[i].type != t)
+    if(f.params[i].type != t || f.params[i].mode != mode)
         return s.error(type_name(f.params[i].type) + " argument for '" +
                        f.params[i].name + type_suffix(f.params[i].type) + "'");
     return true;
 }
 
 bool exb_E_ARG_INT(parse &s) { return arg_is(s, VT_WORD); }
+bool exb_E_ARG_UWORD(parse &s) { return arg_is(s, VT_UWORD); }
+bool exb_E_ARG_LONG(parse &s) { return arg_is(s, VT_LONG); }
 bool exb_E_ARG_STR(parse &s) { return arg_is(s, VT_STRING); }
+bool exb_E_ARG_STR_REF(parse &s) { return arg_is(s, VT_STRING, parse::PM_BYREF); }
+bool exb_E_ARG_STR_CONST(parse &s) { return arg_is(s, VT_STRING, parse::PM_CONST); }
+bool exb_E_ARG_BLOB_REF(parse &s) { return arg_is(s, VT_BLOB, parse::PM_BYREF); }
+bool exb_E_ARG_BLOB_CONST(parse &s) { return arg_is(s, VT_BLOB, parse::PM_CONST); }
+bool exb_E_ARG_TEXT_REF(parse &s) { return arg_is(s, VT_TEXT, parse::PM_BYREF); }
+bool exb_E_ARG_TEXT_CONST(parse &s) { return arg_is(s, VT_TEXT, parse::PM_CONST); }
 bool exb_E_ARG_FP(parse &s) { return arg_is(s, VT_FLOAT); }
 
 // Called when an argument could not be parsed with the parameter type
@@ -693,8 +1620,17 @@ bool exb_E_ARG_BAD(parse &s)
     auto i = live_args(s, c);
     if(i >= f.params.size())
         return false;
+    std::string expected;
+    if(f.params[i].mode == parse::PM_BYREF)
+        expected = "a mutable " + type_name(f.params[i].type) +
+                   " lvalue for BYREF parameter '" + f.params[i].name + "'";
+    else if(f.params[i].mode == parse::PM_CONST)
+        expected = "a " + type_name(f.params[i].type) +
+                   " value for CONST parameter '" + f.params[i].name + "'";
+    else
+        expected = type_name(f.params[i].type);
     throw parse_error("argument " + std::to_string(i + 1) + " of '" + f.name +
-                          type_suffix(f.type) + "' must be " + type_name(f.params[i].type),
+                          type_suffix(f.type) + "' must be " + expected,
                       s.pos);
 }
 
@@ -729,14 +1665,20 @@ bool exb_E_FCALL_END(parse &s)
     switch(c.kind)
     {
     case parse::FC_INT:
+    case parse::FC_UWORD:
     case parse::FC_STRING:
         s.emit_tok("TOK_VAR_LOAD");
-        s.emit_varn(slot_key(f.name, 0));
+        s.emit_varn(c.result_keys[0]);
+        s.emit_tok("TOK_POP_SADDR");
+        break;
+    case parse::FC_LONG:
+        s.emit_tok("TOK_LONG_LOAD");
+        s.emit_varn(c.result_keys[0]);
         s.emit_tok("TOK_POP_SADDR");
         break;
     case parse::FC_FLOAT:
         s.emit_tok("TOK_VAR_ADDR");
-        s.emit_varn(slot_key(f.name, 0));
+        s.emit_varn(c.result_keys[0]);
         s.emit_tok("TOK_FP_LOAD");
         s.emit_tok("TOK_POP_SADDR");
         break;
@@ -760,7 +1702,7 @@ bool exb_E_FCALL_END(parse &s)
                 create_var(s, k, t.type);
             else if(var_type(s, k) != t.type)
                 return s.loop_error("variable '" + t.name + "' is not " + type_name(t.type));
-            emit_copy(s, k, slot_key(f.name, i), t.type);
+            emit_copy(s, k, c.result_keys[i], t.type);
         }
         break;
     }
@@ -776,7 +1718,8 @@ bool exb_E_FUNC_UNKNOWN(parse &s)
     if(!s.get_ident(name))
         return false;
     s.skipws();
-    if(!s.peek('(') || s.funcs.count(name) || s.vars.count(exb_var_key(s, name)) ||
+    if(!s.peek('(') || s.funcs.count(name) || s.native_funcs.count(name) ||
+       s.vars.count(exb_var_key(s, name)) ||
        s.labels.count(name))
         return false;
     return s.loop_error("FUNC '" + name + "' is not defined");
@@ -828,6 +1771,8 @@ bool exb_E_COMMON(parse &s)
             create_var(s, vkey(v), v.type);
         else if(var_type(s, vkey(v)) != v.type)
             throw parse_error("variable '" + v.name + "' is not " + type_name(v.type), s.pos);
+        if(v.explicit_type)
+            s.typed_vars[v.name] = vkey(v);
     }
     s.common_vars = list;
     s.has_common = true;
@@ -836,7 +1781,7 @@ bool exb_E_COMMON(parse &s)
     s.emit_word("DO_COMMON_LOAD");
     s.emit_tok("TOK_USR_ADDR");
     s.emit_tok("TOK_NUM");
-    s.emit_word("fb_common_tbl");
+    s.emit_word("eb_common_tbl");
     s.emit_tok("TOK_USR_CALL");
     return true;
 }
@@ -848,79 +1793,166 @@ bool exb_E_RUN_CALL(parse &s)
     s.emit_word("DO_RUN");
     s.emit_tok("TOK_USR_ADDR");
     s.emit_tok("TOK_NUM");
-    s.emit_word("fb_common_tbl");
+    s.emit_word("eb_common_tbl");
     s.emit_tok("TOK_USR_CALL");
     return true;
 }
 
-// Returns the set of routines that can call themselves
-static std::set<std::string> recursive_routines(parse &s)
-{
-    std::set<std::string> ret;
-    for(auto &f : s.funcs)
-    {
-        // Depth first search from the callees of f
-        std::set<std::string> seen;
-        std::vector<std::string> todo;
-        for(auto &c : s.call_graph[f.first])
-            todo.push_back(c);
-        while(!todo.empty())
-        {
-            auto n = todo.back();
-            todo.pop_back();
-            if(n == f.first)
-            {
-                ret.insert(f.first);
-                break;
-            }
-            if(!seen.insert(n).second)
-                continue;
-            for(auto &c : s.call_graph[n])
-                todo.push_back(c);
-        }
-    }
-    return ret;
-}
-
 std::string exb_finalize(parse &s, std::vector<codew> &code)
 {
-    auto rec = recursive_routines(s);
-    const std::string prefix = "fb_frame_";
-    for(size_t i = 0; i + 1 < code.size(); i++)
+    // Assign true 16-bit frame offsets. Numeric values and reference
+    // descriptors use their representation width. An owned legacy STRING
+    // has a two-byte descriptor followed by capacity, length and 255 data
+    // bytes, matching the managed bounded-string layout.
+    std::map<std::string, unsigned> offsets;
+    for(auto &entry : s.funcs)
     {
-        bool save = code[i].is_tok("TOK__FRAME_SAVE");
-        if(!save && !code[i].is_tok("TOK__FRAME_LOAD"))
-            continue;
-        auto name = code[i + 1].get_str().substr(prefix.size());
-        int line = code[i].linenum();
-        code.erase(code.begin() + i, code.begin() + i + 2);
-        auto &f = s.funcs[name];
-        if(!rec.count(name) || f.locals.empty())
+        auto &f = entry.second;
+        unsigned offset = 0;
+        for(const auto &key : f.locals)
         {
-            i--;
+            auto t = var_type(s, key);
+            f.frame_offsets[key] = offset;
+            offsets[key] = offset;
+            auto bounded = s.bounded_buffers.find(key);
+            if(bounded != s.bounded_buffers.end())
+                offset += bounded->second.capacity +
+                          (bounded->second.type == VT_STRING ? 4u : 6u);
+            else
+                offset += t == VT_STRING && !f.reference_locals.count(key)
+                              ? 259u
+                              : unsigned(get_vt_size(t));
+            if(offset > 65535)
+                return "FUNC '" + entry.first + "' frame exceeds 65535 bytes";
+        }
+        // Even an empty routine owns a distinct frame, which keeps collision
+        // accounting and recursion-capacity reporting honest.
+        f.frame_size = offset ? offset : 2;
+    }
+
+    const std::string prefix = "eb_frame_";
+    std::vector<codew> out;
+    auto tok = [&](const std::string &name, int line) {
+        out.push_back(codew::ctok(name, line));
+    };
+    auto word = [&](unsigned value, int line) {
+        out.push_back(codew::cword(int(value), line));
+    };
+    for(size_t i = 0; i < code.size(); i++)
+    {
+        if((code[i].is_tok("TOK__FRAME_SAVE") || code[i].is_tok("TOK__FRAME_LOAD")) &&
+           i + 1 < code.size() && code[i + 1].is_sword())
+        {
+            bool enter = code[i].is_tok("TOK__FRAME_SAVE");
+            auto name = code[i + 1].get_str().substr(prefix.size());
+            auto &f = s.funcs[name];
+            int line = code[i].linenum();
+            tok(enter ? "TOK_FRAME_ENTER" : "TOK_FRAME_LEAVE", line);
+            word(f.frame_size, line);
+            i++;
+            if(!enter)
+                continue;
+            // Initialize owned STRING descriptors to point at the buffer
+            // immediately following them, and clear the initial length.
+            for(const auto &key : f.locals)
+            {
+                auto bounded = s.bounded_buffers.find(key);
+                if(bounded != s.bounded_buffers.end())
+                {
+                    unsigned offset = f.frame_offsets[key];
+                    tok("TOK_FRAME_ADDR", line); word(offset + 2, line);
+                    tok("TOK_SADDR", line);
+                    tok(bounded->second.type == VT_STRING ? "TOK_BYTE" : "TOK_NUM", line);
+                    if(bounded->second.type == VT_STRING)
+                        out.push_back(codew::cbyte(int(bounded->second.capacity), line));
+                    else
+                        word(bounded->second.capacity, line);
+                    tok(bounded->second.type == VT_STRING ? "TOK_POKE" : "TOK_DPOKE", line);
+                    tok("TOK_FRAME_ADDR", line); word(offset, line);
+                    tok("TOK_SADDR", line);
+                    tok("TOK_FRAME_ADDR", line);
+                    word(offset + (bounded->second.type == VT_STRING ? 3u : 4u), line);
+                    tok("TOK_DPOKE", line);
+                    tok("TOK_FRAME_ADDR", line);
+                    word(offset + (bounded->second.type == VT_STRING ? 3u : 4u), line);
+                    tok("TOK_SADDR", line); tok("TOK_0", line);
+                    tok(bounded->second.type == VT_STRING ? "TOK_POKE" : "TOK_DPOKE", line);
+                }
+                else if(var_type(s, key) == VT_STRING && !f.reference_locals.count(key))
+                {
+                    unsigned offset = f.frame_offsets[key];
+                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_SADDR", line);
+                    tok("TOK_FRAME_ADDR", line); word(offset + 3, line); tok("TOK_DPOKE", line);
+                    tok("TOK_FRAME_ADDR", line); word(offset + 2, line); tok("TOK_SADDR", line);
+                    tok("TOK_BYTE", line); out.push_back(codew::cbyte(255, line)); tok("TOK_POKE", line);
+                    tok("TOK_FRAME_ADDR", line); word(offset + 3, line); tok("TOK_SADDR", line);
+                    tok("TOK_0", line); tok("TOK_POKE", line);
+                }
+            }
             continue;
         }
-        if(f.locals.size() > 255)
-            return "too many local variables in FUNC '" + name + "'";
-        std::vector<codew> ins;
-        ins.push_back(codew::ctok(save ? "TOK_FRAME_SAVE" : "TOK_FRAME_LOAD", line));
-        ins.push_back(codew::cbyte(f.locals.size(), line));
-        auto add = [&](const std::string &k) {
-            ins.push_back(codew::cvarn(k, s.vars[k] >> 8, line));
-            // Size code: 1 for 2 bytes, 3 for 6 bytes (floating point) and
-            // $80 for the contents of a string
-            auto t = var_type(s, k);
-            ins.push_back(codew::cbyte(t == VT_FLOAT ? 3 : t == VT_STRING ? 0x80 : 1, line));
-        };
-        if(save)
-            for(auto &k : f.locals)
-                add(k);
-        else
-            for(auto k = f.locals.rbegin(); k != f.locals.rend(); ++k)
-                add(*k);
-        code.insert(code.begin() + i, ins.begin(), ins.end());
-        i += ins.size() - 1;
+
+        if(code[i].is_tok() && i + 1 < code.size() && code[i + 1].is_varn())
+        {
+            auto found = offsets.find(code[i + 1].get_varname());
+            if(found != offsets.end())
+            {
+                auto name = code[i].get_tok();
+                int line = code[i].linenum();
+                unsigned offset = found->second;
+                if(name == "TOK_VAR_LOAD")
+                {
+                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_DPEEK", line);
+                }
+                else if(name == "TOK_VAR_ADDR")
+                {
+                    tok("TOK_FRAME_ADDR", line); word(offset, line);
+                }
+                else if(name == "TOK_VAR_SADDR")
+                {
+                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_SADDR", line);
+                }
+                else if(name == "TOK_VAR_STORE")
+                {
+                    tok("TOK_PUSH", line); tok("TOK_FRAME_ADDR", line); word(offset, line);
+                    tok("TOK_SADDR", line); tok("TOK_POP", line); tok("TOK_DPOKE", line);
+                }
+                else if(name == "TOK_VAR_STORE_0")
+                {
+                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_SADDR", line);
+                    tok("TOK_0", line); tok("TOK_DPOKE", line);
+                }
+                else if(name == "TOK_LONG_LOAD")
+                {
+                    tok("TOK_FRAME_ADDR", line); word(offset, line);
+                    tok("TOK_LONG_DPEEK", line);
+                }
+                else if(name == "TOK_TSTR_SET" || name == "TOK_TSTR_ADD")
+                {
+                    // PUSH_SADDR uses A while saving the destination, so save
+                    // the string expression first.  Reversing these two tokens
+                    // silently replaced the source pointer's low byte with the
+                    // high byte of SADDR for frame-local concatenations.
+                    tok("TOK_PUSH", line); tok("TOK_PUSH_SADDR", line);
+                    tok("TOK_FRAME_ADDR", line); word(offset, line);
+                    tok("TOK_SADDR", line); tok("TOK_POP", line);
+                    tok(name == "TOK_TSTR_SET" ? "TOK_COPY_STR" : "TOK_CAT_STR", line);
+                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_DPEEK", line);
+                    tok("TOK_POP_SADDR", line);
+                }
+                else
+                {
+                    // No pre-optimization source instruction should use a
+                    // local through another operand form.
+                    return "internal error: unsupported frame operand " + name;
+                }
+                i++;
+                continue;
+            }
+        }
+        out.push_back(code[i]);
     }
+    code.swap(out);
     return std::string();
 }
 
@@ -933,11 +1965,15 @@ std::string exb_common_table(parse &s)
     std::string vars;
     for(auto &v : s.common_vars)
     {
-        int t = v.type == VT_FLOAT ? 1 : v.type == VT_STRING ? 2 : 0;
+        int t = v.type == VT_FLOAT ? 1
+                : v.type == VT_STRING ? 2
+                : v.type == VT_UWORD ? 3
+                : v.type == VT_LONG ? 4
+                                    : 0;
         sig = (sig * 31 + t + 1) & 0xFFFF;
         vars += "\t.byte\t" + std::to_string(t) + "\n\t.word\t" + var_symbol(v.name + type_suffix(v.type)) + "\n";
     }
-    return "; COMMON variables table\nfb_common_tbl:\n\t.word\t" + std::to_string(sig) +
+    return "; COMMON variables table\neb_common_tbl:\n\t.word\t" + std::to_string(sig) +
            "\n\t.byte\t" + std::to_string(s.common_vars.size()) + "\n" + vars;
 }
 

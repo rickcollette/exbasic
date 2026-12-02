@@ -1,5 +1,5 @@
 ;
-; FastBasic - Fast basic interpreter for the Atari 8-bit computers
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ; Copyright (C) 2017-2025 Daniel Serpell
 ;
 ; This program is free software; you can redistribute it and/or modify

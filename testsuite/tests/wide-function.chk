@@ -1,0 +1,7 @@
+Name: UWORD and LONG function parameters, locals, results, and recursion
+Test: run
+Output:
+334567
+32767
+65533
+15

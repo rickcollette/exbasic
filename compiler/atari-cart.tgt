@@ -3,3 +3,7 @@ include atari
 config exbasic-cart.cfg
 library exbasic-cart.lib
 extension .rom
+memtop $9C1F
+clear-optimization-regions
+optimization-region ROM JUMPTAB RUNTIME BYTECODE CODE ALIGNDATA INTERP@load DATA@load
+optimization-region RAM HEAP HEAPA DATA BSS ENDMARK

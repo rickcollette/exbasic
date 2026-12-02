@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2026 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -22,14 +22,21 @@
 #include "os.h"
 #include "target.h"
 #include <algorithm>
+#include <cctype>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <limits>
+#include <map>
+#include <set>
+#include <sstream>
 #include <tuple>
 #include <vector>
 
 static int show_version()
 {
-    std::cerr << "exBASIC " VERSION " - based on FastBasic by Daniel Serpell (dmsc)\n";
+    std::cerr << "exBASIC " VERSION "\n";
     return 0;
 }
 
@@ -42,8 +49,7 @@ static int show_help()
                  " -d\t\tenable parser debug options (only useful to debug parser)\n"
                  " -n\t\tdon't run the optimizer\n"
                  " -I:<path>\tadd path to search INCLUDE files\n"
-                 " -no-ext\tdon't use the extended (faster) instructions, gives the\n"
-                 "\t\tsmallest code\n"
+                 " -no-ext\tdon't use the extended (faster) instructions\n"
                  " -no-native\tdon't compile to machine code, gives smaller but slower\n"
                  "\t\tprograms\n"
                  " -native:hot\tcompile to machine code only the code that runs often\n"
@@ -56,10 +62,16 @@ static int show_help()
                  " -l:<extension>\tspecify the extension of the BASIC listing\n"
                  " -ls:<num>\twrite a shortened/abbreviated BASIC listing with num columns\n"
                  " -c\t\tonly compile to assembler, don't produce binary\n"
+                 " -module\tcompile a MODULE to a target object and .exi interface\n"
+                 " -module-path:<path>\tadd a module interface search path\n"
                  " -keep\t\tkeep intermediate files on compilation\n"
-                 " -g\t\tsave listing and label files after compilation\n"
+                 " -g\t\tsave listings, labels and versioned debug JSON\n"
+                 " -memory-report[:file]\twrite a linked-memory summary\n"
                  " -C:<name>\tselect linker config file name\n"
                  " -S:<addr>\tselect binary starting address\n"
+                 " -memtop:<addr>\tset the inclusive target memory ceiling\n"
+                 " -reserve-top:<bytes>\treserve bytes below MEMTOP\n"
+                 " -run-workspace:<addr>[,<bytes>]\tset RUN loader workspace\n"
                  " -X:<opt>\tpass option to the assembler\n"
                  " -DL:<sym=val>\tdefine linker symbol with given value\n"
                  " -o <name>\tselect output file name\n"
@@ -83,6 +95,403 @@ static std::string to_lower(std::string in)
     for(auto &c: ret)
         c = std::tolower(c);
     return ret;
+}
+
+static bool parse_address(const std::string &text, uint32_t &result)
+{
+    std::string value = text;
+    if(!value.empty() && value[0] == '$')
+        value = "0x" + value.substr(1);
+    size_t used = 0;
+    unsigned long parsed;
+    try
+    {
+        parsed = std::stoul(value, &used, 0);
+    }
+    catch(...)
+    {
+        return false;
+    }
+    if(used != value.size() || parsed > 0xFFFFul)
+        return false;
+    result = uint32_t(parsed);
+    return true;
+}
+
+struct linked_segment
+{
+    uint32_t start = 0;
+    uint32_t size = 0;
+};
+
+static std::map<std::string, linked_segment> read_segment_map(const std::string &name)
+{
+    std::map<std::string, linked_segment> result;
+    std::ifstream input(name);
+    std::string line;
+    bool in_segments = false;
+    while(std::getline(input, line))
+    {
+        if(line == "Segment list:")
+        {
+            in_segments = true;
+            continue;
+        }
+        if(!in_segments)
+            continue;
+        if(line.find("Exports list") == 0)
+            break;
+        std::istringstream fields(line);
+        std::string segment, start, end, size, align;
+        if(!(fields >> segment >> start >> end >> size >> align))
+            continue;
+        if(segment == "Name" || segment[0] == '-')
+            continue;
+        try
+        {
+            linked_segment value;
+            value.start = uint32_t(std::stoul(start, nullptr, 16));
+            value.size = uint32_t(std::stoul(size, nullptr, 16));
+            result[segment] = value;
+        }
+        catch(...)
+        {
+            // The export list follows the segment list.  Ignore its rows.
+        }
+    }
+    return result;
+}
+
+static std::map<std::string, uint32_t> read_label_file(const std::string &name)
+{
+    std::map<std::string, uint32_t> result;
+    std::ifstream input(name);
+    std::string kind, value, symbol;
+    while(input >> kind >> value >> symbol)
+    {
+        if(kind != "al")
+            continue;
+        if(!symbol.empty() && symbol[0] == '.')
+            symbol.erase(0, 1);
+        try
+        {
+            result[symbol] = uint32_t(std::stoul(value, nullptr, 16));
+        }
+        catch(...)
+        {
+        }
+    }
+    return result;
+}
+
+static std::vector<long> linked_region_usage(const target &tgt,
+                                             const std::string &map_name,
+                                             const std::string &label_name)
+{
+    auto segments = read_segment_map(map_name);
+    auto labels = read_label_file(label_name);
+    std::vector<long> result;
+    for(const auto &region : tgt.optimization_regions())
+    {
+        uint32_t first = std::numeric_limits<uint32_t>::max();
+        uint32_t last = 0;
+        for(auto item : region.segments)
+        {
+            linked_segment segment;
+            auto load = item.size() > 5 && item.substr(item.size() - 5) == "@load";
+            if(load)
+            {
+                item.resize(item.size() - 5);
+                auto start = labels.find("__" + item + "_LOAD__");
+                auto size = labels.find("__" + item + "_SIZE__");
+                if(start == labels.end() || size == labels.end() || !size->second)
+                    continue;
+                segment = {start->second, size->second};
+            }
+            else
+            {
+                auto found = segments.find(item);
+                if(found == segments.end() || !found->second.size)
+                    continue;
+                segment = found->second;
+            }
+            first = std::min(first, segment.start);
+            last = std::max(last, segment.start + segment.size);
+        }
+        result.push_back(first == std::numeric_limits<uint32_t>::max() ? 0
+                                                                       : long(last - first));
+    }
+    return result;
+}
+
+static bool score_less(const std::vector<long> &left, const std::vector<long> &right)
+{
+    return std::lexicographical_compare(left.begin(), left.end(), right.begin(), right.end());
+}
+
+static std::string json_escape(const std::string &value)
+{
+    std::string result;
+    for(unsigned char c : value)
+    {
+        switch(c)
+        {
+        case '"': result += "\\\""; break;
+        case '\\': result += "\\\\"; break;
+        case '\b': result += "\\b"; break;
+        case '\f': result += "\\f"; break;
+        case '\n': result += "\\n"; break;
+        case '\r': result += "\\r"; break;
+        case '\t': result += "\\t"; break;
+        default:
+            if(c < 0x20)
+            {
+                const char hex[] = "0123456789abcdef";
+                result += "\\u00";
+                result += hex[c >> 4];
+                result += hex[c & 15];
+            }
+            else
+                result += char(c);
+        }
+    }
+    return result;
+}
+
+static void write_debug_json(const std::string &name, const compiler &comp,
+                             const target &tgt, const std::string &target_name,
+                             const std::string &map_name, const std::string &label_name,
+                             const std::string &optimizer, const std::vector<long> &score,
+                             uint32_t memtop, uint32_t reserve_top,
+                             uint32_t run_workspace, uint32_t run_workspace_size)
+{
+    std::ofstream out(name);
+    if(!out)
+        throw std::runtime_error("can't create debug data file '" + name + "'");
+    auto segments = read_segment_map(map_name);
+    auto labels = read_label_file(label_name);
+    out << "{\n  \"schema_version\": 1,\n"
+        << "  \"compiler_abi\": 1,\n"
+        << "  \"native_abi_version\": 1,\n"
+        << "  \"target\": \"" << json_escape(target_name) << "\",\n"
+        << "  \"optimizer\": {\"candidate\": \"" << json_escape(optimizer)
+        << "\", \"regions\": [";
+    for(size_t i = 0; i < score.size(); i++)
+    {
+        if(i)
+            out << ", ";
+        auto region = i < tgt.optimization_regions().size()
+                          ? tgt.optimization_regions()[i].name
+                          : std::string("file");
+        out << "{\"name\": \"" << json_escape(region) << "\", \"used\": "
+            << score[i] << "}";
+    }
+    out << "]},\n  \"memory\": {\"memtop_inclusive\": " << memtop
+        << ", \"reserve_top\": " << reserve_top
+        << ", \"effective_exclusive\": " << (memtop + 1 - reserve_top)
+        << ", \"run_workspace\": {\"start\": " << run_workspace
+        << ", \"size\": " << run_workspace_size << "}},\n";
+
+    out << "  \"source_files\": [";
+    for(size_t i = 0; i < comp.debug_source_files.size(); i++)
+    {
+        if(i)
+            out << ", ";
+        out << "\"" << json_escape(comp.debug_source_files[i]) << "\"";
+    }
+    out << "],\n  \"source_lines\": [";
+    for(size_t i = 0; i < comp.debug_source_lines.size(); i++)
+    {
+        if(i)
+            out << ", ";
+        const auto &line = comp.debug_source_lines[i];
+        out << "{\"generated\": " << line.generated_line << ", \"file\": \""
+            << json_escape(line.file) << "\", \"line\": " << line.source_line
+            << ", \"column_start\": " << line.column_start
+            << ", \"column_end\": " << line.column_end << "}";
+    }
+    out << "],\n  \"linker_segments\": [";
+    bool comma = false;
+    for(const auto &segment : segments)
+    {
+        if(comma)
+            out << ", ";
+        comma = true;
+        out << "{\"name\": \"" << json_escape(segment.first) << "\", \"start\": "
+            << segment.second.start << ", \"size\": " << segment.second.size << "}";
+    }
+    out << "],\n  \"symbols\": [";
+    comma = false;
+    for(const auto &variable : comp.debug_variables)
+    {
+        if(comma)
+            out << ", ";
+        comma = true;
+        auto address = labels.find(variable.symbol);
+        out << "{\"name\": \"" << json_escape(variable.name) << "\", \"scope\": \""
+            << json_escape(variable.scope) << "\", \"type\": \""
+            << json_escape(variable.type) << "\", \"symbol\": \""
+            << json_escape(variable.symbol) << "\", \"size\": " << variable.size;
+        if(address != labels.end())
+            out << ", \"address\": " << address->second;
+        out << "}";
+    }
+    out << "],\n  \"address_spans\": [";
+    std::vector<std::pair<uint32_t, std::string>> line_labels;
+    for(const auto &label : labels)
+        if(label.first.find("@exBASIC_LINE_") == 0)
+            line_labels.emplace_back(label.second, label.first);
+    std::sort(line_labels.begin(), line_labels.end());
+    for(size_t i = 0; i < line_labels.size(); i++)
+    {
+        if(i)
+            out << ", ";
+        auto text = line_labels[i].second.substr(std::string("@exBASIC_LINE_").size());
+        auto underscore = text.find('_');
+        if(underscore != text.npos)
+            text.resize(underscore);
+        int line = 0;
+        try { line = std::stoi(text); } catch(...) { }
+        size_t next = i + 1;
+        while(next < line_labels.size() && line_labels[next].first <= line_labels[i].first)
+            next++;
+        uint32_t end = next < line_labels.size() ? line_labels[next].first
+                                                 : line_labels[i].first + 1;
+        out << "{\"start\": " << line_labels[i].first << ", \"end_exclusive\": " << end
+            << ", \"generated_line\": " << line;
+        for(const auto &source : comp.debug_source_lines)
+            if(source.generated_line == line)
+            {
+                out << ", \"file\": \"" << json_escape(source.file)
+                    << "\", \"line\": " << source.source_line
+                    << ", \"column_start\": " << source.column_start
+                    << ", \"column_end\": " << source.column_end;
+                break;
+            }
+        out << "}";
+    }
+    out << "],\n  \"frames\": [";
+    for(size_t i = 0; i < comp.debug_frames.size(); i++)
+    {
+        if(i) out << ", ";
+        const auto &frame = comp.debug_frames[i];
+        out << "{\"routine\": \"" << json_escape(frame.routine) << "\", \"size\": "
+            << frame.size << ", \"recursion_capacity_estimate\": "
+            << (frame.size ? (memtop + 1 - reserve_top) / frame.size : 0)
+            << ", \"members\": [";
+        for(size_t m = 0; m < frame.members.size(); m++)
+        {
+            if(m) out << ", ";
+            const auto &member = frame.members[m];
+            out << "{\"name\": \"" << json_escape(member.name) << "\", \"type\": \""
+                << json_escape(member.type) << "\", \"storage\": \""
+                << json_escape(member.storage) << "\", \"offset\": " << member.offset
+                << ", \"size\": " << member.size;
+            if(member.capacity >= 0)
+                out << ", \"capacity\": " << member.capacity;
+            out << "}";
+        }
+        out << "]}";
+    }
+    out << "],\n  \"temporary_pools\": [";
+    bool pool_comma = false;
+    for(const auto &frame : comp.debug_frames)
+        if(frame.temporary_pool)
+        {
+            if(pool_comma) out << ", ";
+            pool_comma = true;
+            out << "{\"routine\": \"" << json_escape(frame.routine)
+                << "\", \"size\": " << frame.temporary_pool << "}";
+        }
+    out << "],\n  \"fixed_buffers\": [";
+    for(size_t i = 0; i < comp.debug_fixed_buffers.size(); i++)
+    {
+        if(i) out << ", ";
+        const auto &buffer = comp.debug_fixed_buffers[i];
+        out << "{\"name\": \"" << json_escape(buffer.name) << "\", \"scope\": \""
+            << json_escape(buffer.scope) << "\", \"type\": \"" << buffer.type
+            << "\", \"symbol\": \"" << json_escape(buffer.symbol)
+            << "\", \"capacity\": " << buffer.capacity << ", \"size\": "
+            << buffer.size << "}";
+    }
+    out << "],\n  \"native_declarations\": [";
+    for(size_t i = 0; i < comp.debug_native_declarations.size(); i++)
+    {
+        if(i) out << ", ";
+        const auto &decl = comp.debug_native_declarations[i];
+        out << "{\"name\": \"" << json_escape(decl.name) << "\", \"symbol\": \""
+            << json_escape(decl.symbol) << "\", \"convention\": \""
+            << decl.convention << "\", \"result\": \""
+            << json_escape(decl.result_type) << "\", \"parameters\": [";
+        for(size_t p = 0; p < decl.parameter_types.size(); p++)
+        {
+            if(p) out << ", ";
+            out << "\"" << json_escape(decl.parameter_types[p]) << "\"";
+        }
+        out << "]}";
+    }
+    out << "],\n  \"modules\": [";
+    for(size_t i = 0; i < comp.debug_modules.size(); i++)
+    {
+        if(i) out << ", ";
+        const auto &module = comp.debug_modules[i];
+        out << "{\"name\": \"" << json_escape(module.name) << "\", \"target\": \""
+            << json_escape(module.target) << "\", \"object\": \""
+            << json_escape(module.object) << "\", \"public\": [";
+        for(size_t p = 0; p < module.public_members.size(); p++)
+            out << (p ? ", " : "") << "\"" << json_escape(module.public_members[p]) << "\"";
+        out << "]}";
+    }
+    out << "],\n  \"known_heap_allocations\": []\n}\n";
+}
+
+static void write_memory_report(std::ostream &out, const compiler &comp, const target &tgt,
+                                const std::vector<long> &score, uint32_t memtop,
+                                uint32_t reserve_top, uint32_t run_workspace,
+                                uint32_t run_workspace_size)
+{
+    out << "exBASIC memory report\n"
+        << "  MEMTOP: $" << std::hex << std::uppercase << memtop << std::dec
+        << " (inclusive)\n"
+        << "  Reserved below MEMTOP: " << reserve_top << " bytes\n"
+        << "  Effective ceiling: $" << std::hex << std::uppercase
+        << (memtop + 1 - reserve_top) << std::dec << " (exclusive)\n"
+        << "  RUN workspace: $" << std::hex << std::uppercase << run_workspace << "-$"
+        << (run_workspace + run_workspace_size - 1) << std::dec << "\n";
+    for(size_t i = 0; i < score.size(); i++)
+    {
+        auto name = i < tgt.optimization_regions().size() ? tgt.optimization_regions()[i].name
+                                                          : std::string("output");
+        out << "  " << name << " used: " << score[i] << " bytes\n";
+    }
+    uint32_t global_bytes = 0;
+    for(const auto &variable : comp.debug_variables)
+        if(variable.scope == "global")
+            global_bytes += variable.size;
+    uint32_t fixed_bytes = 0;
+    for(const auto &buffer : comp.debug_fixed_buffers)
+        fixed_bytes += buffer.size;
+    out << "  Global descriptors/scalars: " << global_bytes << " bytes\n"
+        << "  Fixed buffers: " << fixed_bytes << " bytes\n";
+    for(const auto &buffer : comp.debug_fixed_buffers)
+        out << "    " << buffer.scope << "." << buffer.name << " (" << buffer.type
+            << ", capacity " << buffer.capacity << "): " << buffer.size << " bytes\n";
+    out << "  Per-call frames:\n";
+    if(comp.debug_frames.empty())
+        out << "    none\n";
+    for(const auto &frame : comp.debug_frames)
+    {
+        auto available = memtop + 1 - reserve_top;
+        out << "    " << frame.routine << ": " << frame.size << " bytes";
+        if(frame.temporary_pool)
+            out << " (temporary pool " << frame.temporary_pool << ")";
+        if(frame.size)
+            out << ", ceiling-only recursion estimate " << available / frame.size;
+        out << "\n";
+        for(const auto &member : frame.members)
+            out << "      +" << member.offset << " " << member.name << " (" << member.type
+                << ", " << member.storage << "): " << member.size << " bytes\n";
+    }
 }
 
 // Parse path list into a vector of strings
@@ -115,11 +524,16 @@ int main(int argc, char **argv)
     std::string out_name;
     std::string exe_name;
     bool got_outname = false, one_step = false, next_is_output = false;
-    int native_mode = 0; // 0 = smallest of hot, lean and all, 1 = hot, 2 = all
-    bool keep_temps = false, do_listing = false;
+    int native_mode = 0; // 0 = best target score of hot, lean and all, 1 = hot, 2 = all
+    bool keep_temps = false, do_listing = false, emit_debug = false, module_mode = false;
+    bool memory_report = false;
+    std::string memory_report_file;
     std::string target_name = "default";
     std::string cfg_file_def;
     std::string listing_ext = ".list";
+    bool memtop_set = false, reserve_top_set = false, run_workspace_set = false;
+    uint32_t memtop_override = 0, reserve_top_override = 0;
+    uint32_t run_workspace_override = 0, run_workspace_size_override = 0;
     compiler comp;
     std::vector<std::string> link_opts;
     std::vector<std::string> asm_opts = {"-g"};
@@ -169,6 +583,10 @@ int main(int argc, char **argv)
         {
             one_step = true;
         }
+        else if(arg == "-module")
+            module_mode = true;
+        else if(arg.rfind("-module-path:", 0) == 0 || arg.rfind("-module-path=", 0) == 0)
+            comp.include_dirs.push_back(arg.substr(13));
         else if(arg == "-l")
             comp.show_text = true;
         else if(arg.rfind("-l:", 0) == 0 || arg.rfind("-l=", 0) == 0)
@@ -205,7 +623,20 @@ int main(int argc, char **argv)
             do_listing = true;
         }
         else if(arg == "-g")
+        {
             do_listing = true;
+            emit_debug = true;
+        }
+        else if(arg == "-memory-report")
+            memory_report = true;
+        else if(arg.rfind("-memory-report:", 0) == 0 ||
+                arg.rfind("-memory-report=", 0) == 0)
+        {
+            memory_report = true;
+            memory_report_file = arg.substr(15);
+            if(memory_report_file.empty())
+                return show_error("-memory-report needs a file name after ':'");
+        }
         else if(arg.empty())
             return show_error("invalid argument, try -h for help");
         else if(arg.rfind("-o", 0) == 0)
@@ -248,6 +679,35 @@ int main(int argc, char **argv)
         {
             link_opts.push_back("--start-addr");
             link_opts.push_back(arg.substr(3));
+        }
+        else if(arg.rfind("-memtop:", 0) == 0 || arg.rfind("-memtop=", 0) == 0)
+        {
+            if(!parse_address(arg.substr(8), memtop_override))
+                return show_error("invalid MEMTOP address '" + arg.substr(8) + "'");
+            memtop_set = true;
+        }
+        else if(arg.rfind("-reserve-top:", 0) == 0 ||
+                arg.rfind("-reserve-top=", 0) == 0)
+        {
+            if(!parse_address(arg.substr(13), reserve_top_override))
+                return show_error("invalid reserve-top byte count '" + arg.substr(13) + "'");
+            reserve_top_set = true;
+        }
+        else if(arg.rfind("-run-workspace:", 0) == 0 ||
+                arg.rfind("-run-workspace=", 0) == 0)
+        {
+            auto value = arg.substr(15);
+            auto comma = value.find(',');
+            auto address = value.substr(0, comma);
+            if(!parse_address(address, run_workspace_override))
+                return show_error("invalid RUN workspace address '" + address + "'");
+            if(comma != value.npos)
+            {
+                auto size = value.substr(comma + 1);
+                if(!parse_address(size, run_workspace_size_override) || !run_workspace_size_override)
+                    return show_error("invalid RUN workspace size '" + size + "'");
+            }
+            run_workspace_set = true;
         }
         else if(arg.rfind("-DL:", 0) == 0 || arg.rfind("-DL=", 0) == 0)
         {
@@ -330,32 +790,138 @@ int main(int argc, char **argv)
     std::string cfg_file =
         cfg_file_def.size() ? cfg_file_def : os::compiler_path(tgt.cfg());
     asm_opts.insert(asm_opts.end(), tgt.ca65_args().begin(), tgt.ca65_args().end());
+    comp.module_target = target_name;
+
+    if(module_mode)
+    {
+        if(bas_files.size() != 1 || link_files.size() > 1)
+            return show_error("-module needs exactly one BASIC module source");
+        auto input = std::get<0>(bas_files[0]);
+        auto base = out_name.empty() ? input : out_name;
+        auto object = os::add_extension(base, ".o");
+        auto interface_name = os::add_extension(base, ".exi");
+        std::cerr << "MODULE compile '" << input << "' to '" << object << "' and '"
+                  << interface_name << "'\n";
+        return comp.compile_module(input, object, interface_name, tgt.sl());
+    }
+
+    const uint32_t resolved_memtop = memtop_set ? memtop_override : tgt.memtop();
+    const uint32_t resolved_reserve_top =
+        reserve_top_set ? reserve_top_override : tgt.reserve_top();
+    const uint32_t resolved_run_workspace =
+        run_workspace_set ? run_workspace_override : tgt.run_workspace();
+    const uint32_t resolved_run_workspace_size =
+        run_workspace_set && run_workspace_size_override ? run_workspace_size_override
+                                                         : tgt.run_workspace_size();
+    if(resolved_reserve_top > resolved_memtop + 1)
+        return show_error("reserve-top extends below address zero");
+    if(!resolved_run_workspace_size ||
+       resolved_run_workspace + resolved_run_workspace_size > 0x10000u)
+        return show_error("RUN workspace extends past the address space");
+    if((resolved_run_workspace & 0xFF) != 0)
+        return show_error("RUN workspace must be page aligned");
+    if(resolved_run_workspace_size < 0x100)
+        return show_error("RUN workspace must be at least 256 bytes");
+    const uint32_t effective_top = resolved_memtop + 1 - resolved_reserve_top;
+    if(resolved_run_workspace < 0x0200)
+        return show_error("RUN workspace overlaps zero page or the CPU stack");
+    if(resolved_run_workspace < effective_top &&
+       resolved_run_workspace + resolved_run_workspace_size > 0x2000)
+        return show_error("RUN workspace overlaps the program memory region");
+    if(resolved_run_workspace + resolved_run_workspace_size > 0xC000)
+        return show_error("RUN workspace overlaps Atari OS or hardware memory");
+    auto linker_define = [&](const std::string &name, uint32_t value) {
+        link_opts.push_back("--define");
+        link_opts.push_back(name + "=" + std::to_string(value));
+    };
+    linker_define("__EXB_MEMTOP__", resolved_memtop);
+    linker_define("__EXB_RESERVE_TOP__", resolved_reserve_top);
+    linker_define("__EXB_RUN_WORKSPACE__", resolved_run_workspace);
+    linker_define("__EXB_RUN_WORKSPACE_SIZE__", resolved_run_workspace_size);
 
     // Guess final exe file name
     if(link_files.size() && exe_name.empty())
         exe_name = os::add_extension(link_files[0], tgt.bin_ext());
+    const auto metrics_map_name = exe_name + ".exbmap";
+    const auto metrics_label_name = do_listing ? os::add_extension(exe_name, ".lbl")
+                                                : exe_name + ".exblbl";
+    const auto metrics_debug_name = exe_name + ".cc65.dbg";
+    if(link_files.size())
+    {
+        temp_files.push_back(metrics_map_name);
+        if(!do_listing)
+            temp_files.push_back(metrics_label_name);
+        if(emit_debug)
+            temp_files.push_back(metrics_debug_name);
+    }
 
-    // Compiles, assembles and links all files. Returns 0 on success, 1 on
-    // compile or assemble errors and 2 on link errors.
-    auto build = [&]() -> int {
+    struct build_artifacts
+    {
+        int status = 0;
+        std::string exe;
+        std::string map;
+        std::string label;
+        std::string debug;
+        std::string diagnostic;
+        std::vector<std::pair<std::string, std::string>> selected_files;
+    };
+    auto tagged_name = [](const std::string &name, const std::string &tag) {
+        return tag.empty() ? name : name + "." + tag;
+    };
+    auto copy_artifact = [](const std::string &source, const std::string &destination) {
+        if(source == destination)
+            return true;
+        std::ifstream in(source, std::ios::binary);
+        std::ofstream out(destination, std::ios::binary | std::ios::trunc);
+        out << in.rdbuf();
+        return bool(in) && bool(out);
+    };
+
+    // Compile, assemble and link into candidate-specific artifacts. Generated
+    // BASIC assembly, objects, listings, maps, labels, debug data and binaries
+    // never overwrite another candidate's files.
+    auto build = [&](const std::string &tag = std::string()) -> build_artifacts {
+        build_artifacts result;
+        result.exe = tagged_name(exe_name, tag);
+        result.map = tagged_name(metrics_map_name, tag);
+        result.label = tagged_name(metrics_label_name, tag);
+        result.debug = tagged_name(metrics_debug_name, tag);
+        std::map<std::string, std::string> generated_assembly;
+        std::map<std::string, std::string> generated_objects;
         for(auto &f : bas_files)
         {
-            auto bas_name = std::get<0>(f), asm_name = std::get<1>(f);
+            auto bas_name = std::get<0>(f), final_asm_name = std::get<1>(f);
+            auto asm_name = tagged_name(final_asm_name, tag);
+            generated_assembly[final_asm_name] = asm_name;
+            result.selected_files.emplace_back(asm_name, final_asm_name);
             auto listing_name = os::add_extension(bas_name, listing_ext);
-            std::cerr << "BAS compile '" << bas_name << "' to '" << asm_name << "'\n";
+            std::cerr << (comp.has_parsed_program(bas_name) ? "BAS generate '" : "BAS compile '")
+                      << bas_name << "' to '" << asm_name << "'\n";
             if(comp.show_text)
                 std::cerr << "    with " << (comp.short_text ? "minimized" : "expanded")
                           << " listing to '" << listing_name << "'\n";
             auto e = comp.compile_file(bas_name, asm_name, tgt.sl(), listing_name);
             if(e)
-                return 1;
-            if(!one_step)
+            {
+                result.status = 1;
+                return result;
+            }
+            if(!one_step && !tag.empty())
                 temp_files.push_back(asm_name);
         }
         for(auto &f : asm_files)
         {
-            auto asm_name = std::get<0>(f), obj_name = std::get<1>(f);
-            auto lst_name = os::add_extension(obj_name, ".lst");
+            auto final_asm_name = std::get<0>(f), final_obj_name = std::get<1>(f);
+            auto generated = generated_assembly.find(final_asm_name);
+            auto asm_name = generated == generated_assembly.end() ? final_asm_name
+                                                                   : generated->second;
+            auto obj_name = tagged_name(final_obj_name, tag);
+            auto final_lst_name = os::add_extension(final_obj_name, ".lst");
+            auto lst_name = tagged_name(final_lst_name, tag);
+            generated_objects[final_obj_name] = obj_name;
+            result.selected_files.emplace_back(obj_name, final_obj_name);
+            if(do_listing)
+                result.selected_files.emplace_back(lst_name, final_lst_name);
 
             std::cerr << "ASM assemble '" << asm_name << "' to '" << obj_name << "'\n";
             std::vector<std::string> args{
@@ -369,40 +935,99 @@ int main(int argc, char **argv)
             if(e)
             {
                 show_error("can't assemble file\n");
-                return 1;
+                result.status = 1;
+                return result;
             }
-            if(!one_step)
+            if(!one_step && !tag.empty())
+            {
                 temp_files.push_back(obj_name);
+                if(do_listing)
+                    temp_files.push_back(lst_name);
+            }
         }
         if(link_files.size())
         {
-            //$LD65" -C "$CFGFILE" "$@" -o "$XEX" -Ln "$LBL" "$FB.lib"
-            std::cerr << "LINK " << exe_name << "\n";
-            std::vector<std::string> args{"ld65", "-C", cfg_file, "-o", exe_name};
-            if(do_listing)
-                args.insert(args.end(), {"-Ln", os::add_extension(exe_name, ".lbl")});
+            std::cerr << "LINK " << result.exe << "\n";
+            std::vector<std::string> args{"ld65", "-C", cfg_file, "-o", result.exe,
+                                          "--mapfile", result.map, "-Ln", result.label};
+            if(emit_debug)
+                args.insert(args.end(), {"--dbgfile", result.debug});
             for(auto &l : link_opts)
                 args.push_back(l);
             for(auto &f : link_files)
+            {
+                auto generated = generated_objects.find(f);
+                args.push_back(generated == generated_objects.end() ? f : generated->second);
+            }
+            for(auto &f : comp.module_objects)
                 args.push_back(f);
             args.push_back(lib_name);
-            auto e = os::prog_exec("ld65", args);
+            auto diagnostic_name = tag.empty() ? std::string() : result.exe + ".link.log";
+            auto e = os::prog_exec("ld65", args, diagnostic_name);
+            if(!diagnostic_name.empty())
+            {
+                std::ifstream diagnostic(diagnostic_name, std::ios::binary);
+                result.diagnostic.assign(std::istreambuf_iterator<char>(diagnostic),
+                                         std::istreambuf_iterator<char>());
+                os::remove_file(diagnostic_name);
+            }
             if(e)
-                return 2;
+            {
+                result.status = 2;
+                return result;
+            }
+            result.selected_files.emplace_back(result.exe, exe_name);
+            result.selected_files.emplace_back(result.map, metrics_map_name);
+            result.selected_files.emplace_back(result.label, metrics_label_name);
+            if(emit_debug)
+                result.selected_files.emplace_back(result.debug, metrics_debug_name);
+            if(!tag.empty())
+            {
+                temp_files.push_back(result.exe);
+                temp_files.push_back(result.map);
+                temp_files.push_back(result.label);
+                if(emit_debug)
+                    temp_files.push_back(result.debug);
+            }
         }
-        return 0;
+        return result;
     };
+    auto select_artifacts = [&](const build_artifacts &artifacts) {
+        for(const auto &file : artifacts.selected_files)
+            if(!copy_artifact(file.first, file.second))
+                return false;
+        return true;
+    };
+    auto cleanup_temporary_artifacts = [&]() {
+        if(!keep_temps)
+            for(const auto &name : temp_files)
+                os::remove_file(name);
+    };
+    if(!one_step)
+    {
+        for(const auto &file : bas_files)
+            temp_files.push_back(std::get<1>(file));
+        for(const auto &file : asm_files)
+            temp_files.push_back(std::get<1>(file));
+    }
 
     // By default, build the program with several selections of machine
     // code (all the code possible, the code that runs often, and the code
     // that runs often less the loops where it saves little time), each with
-    // and without the extended instructions, and keep the smallest program.
+    // and without the extended instructions, and keep the best target-region score.
     // On a tie, the first one in this order (the faster one) is kept.
     auto file_size = [](const std::string &name) -> long {
         std::ifstream f(name, std::ios::binary | std::ios::ate);
         return f ? long(f.tellg()) : -1;
     };
+    auto candidate_score = [&](const build_artifacts &artifacts) -> std::vector<long> {
+        if(tgt.optimization_regions().empty())
+            return {file_size(artifacts.exe)};
+        return linked_region_usage(tgt, artifacts.map, artifacts.label);
+    };
     int e;
+    std::string optimizer_choice;
+    std::vector<build_artifacts> link_failures;
     if(native_mode == 0 && comp.native && comp.optimize && bas_files.size() && link_files.size())
     {
         struct cand
@@ -423,14 +1048,16 @@ int main(int argc, char **argv)
             comp.native_lean = c.lean;
             comp.extended = c.ext;
         };
-        std::vector<long> size(cands.size(), -1);
-        int best = -1, last = -1;
+        std::vector<std::vector<long>> score(cands.size());
+        std::vector<bool> linked(cands.size(), false);
+        std::vector<build_artifacts> artifacts(cands.size());
+        int best = -1;
         e = 0;
         for(size_t i = 0; i < cands.size(); i++)
         {
             set(cands[i]);
-            int r = build();
-            last = i;
+            artifacts[i] = build("candidate-" + std::to_string(i));
+            int r = artifacts[i].status;
             // A compile or assembly error is the same in all builds: report
             // it only once.
             if(r == 1)
@@ -438,36 +1065,61 @@ int main(int argc, char **argv)
                 e = 1;
                 break;
             }
-            size[i] = r ? -1 : file_size(exe_name);
-            if(size[i] >= 0 && (best < 0 || size[i] < size[best]))
+            linked[i] = !r;
+            if(r == 2)
+                link_failures.push_back(artifacts[i]);
+            if(linked[i])
+                score[i] = candidate_score(artifacts[i]);
+            if(linked[i] && (best < 0 || score_less(score[i], score[best])))
                 best = i;
         }
         if(e != 1 && best < 0)
         {
-            // No build linked: report the error of the first one
-            set(cands[0]);
-            e = build();
+            // Each candidate has already emitted its linker diagnostic.  Do
+            // not rerun one merely to reproduce the same failure.
+            e = 2;
         }
         else if(e != 1)
         {
             if(best > 0)
             {
                 auto &c = cands[best];
+                auto baseline = std::find(linked.begin(), linked.end(), true) - linked.begin();
                 std::cerr << "Using machine code "
                           << (c.all ? "for all the code" : c.lean ? "only where it saves time"
                                                                   : "only for the code that runs often")
-                          << (c.ext || !cands[0].ext ? "" : ", without extended instructions")
-                          << " (" << size[best] << " bytes instead of " << size[0] << ").\n";
+                          << (c.ext || !cands[0].ext ? "" : ", without extended instructions");
+                if(!tgt.optimization_regions().empty() && !score[best].empty() &&
+                   baseline < long(score.size()) &&
+                   !score[baseline].empty())
+                    std::cerr << " (" << tgt.optimization_regions()[0].name << " uses "
+                              << score[best][0] << " bytes instead of " << score[baseline][0]
+                              << ")";
+                std::cerr << ".\n";
             }
             set(cands[best]);
-            e = best == last ? 0 : build();
+            optimizer_choice = cands[best].all ? "native-all"
+                               : cands[best].lean ? "native-lean"
+                                                  : "native-hot";
+            if(!cands[best].ext)
+                optimizer_choice += "-no-ext";
+            if(!select_artifacts(artifacts[best]))
+            {
+                show_error("can't select optimizer candidate artifacts\n");
+                e = 1;
+            }
+            else
+                e = 0;
         }
         comp.native_all = comp.native_lean = false;
     }
     else
     {
         comp.native_all = native_mode == 2;
-        e = build();
+        optimizer_choice = !comp.native ? "bytecode"
+                           : native_mode == 2 ? "native-all"
+                                              : "native-hot";
+        e = build().status;
     }
     // The extended instructions add to the number of instructions in the
     // program, so a very big program could go over the limit of 127.  Retry
@@ -476,23 +1128,125 @@ int main(int argc, char **argv)
     {
         std::cerr << "LINK failed, retrying without extended instructions.\n";
         comp.extended = false;
-        e = build();
+        auto fallback = build("fallback-no-ext");
+        e = fallback.status;
+        if(e == 2)
+            link_failures.push_back(fallback);
+        else if(!e && !select_artifacts(fallback))
+            e = 1;
     }
     if(e == 2 && comp.native && comp.optimize && bas_files.size())
     {
         std::cerr << "LINK failed, retrying without machine code.\n";
         comp.native = false;
-        e = build();
+        auto fallback = build("fallback-bytecode");
+        e = fallback.status;
+        if(e == 2)
+            link_failures.push_back(fallback);
+        else if(!e && !select_artifacts(fallback))
+            e = 1;
     }
     if(e == 2)
+    {
+        auto overflow = [](const std::string &diagnostic) {
+            uint64_t best = std::numeric_limits<uint64_t>::max();
+            size_t at = 0;
+            while((at = diagnostic.find(" bytes", at)) != diagnostic.npos)
+            {
+                size_t begin = at;
+                while(begin && std::isdigit((unsigned char)diagnostic[begin - 1]))
+                    begin--;
+                if(begin < at)
+                {
+                    auto context = diagnostic.substr(begin > 64 ? begin - 64 : 0,
+                                                     at - (begin > 64 ? begin - 64 : 0));
+                    if(context.find("overflow") != context.npos ||
+                       context.find("Overflow") != context.npos)
+                    {
+                        try
+                        {
+                            best = std::min<uint64_t>(
+                                best,
+                                std::stoull(diagnostic.substr(begin, at - begin)));
+                        }
+                        catch(...) { }
+                    }
+                }
+                at += 6;
+            }
+            return best;
+        };
+        const build_artifacts *best_failure = nullptr;
+        uint64_t best_overflow = std::numeric_limits<uint64_t>::max();
+        for(const auto &failure : link_failures)
+        {
+            if(failure.diagnostic.empty())
+                continue;
+            auto amount = overflow(failure.diagnostic);
+            if(!best_failure || amount < best_overflow ||
+               (amount == best_overflow &&
+                failure.diagnostic.size() < best_failure->diagnostic.size()))
+            {
+                best_failure = &failure;
+                best_overflow = amount;
+            }
+        }
+        std::cerr << "All optimizer candidates failed to fit the selected target.\n";
+        if(best_failure)
+            std::cerr << best_failure->diagnostic;
+        std::cerr << "Remedies: reduce code or fixed buffers, choose a higher MEMTOP where the "
+                     "machine permits it, reduce reserve-top, or select a target with more "
+                     "available memory. Use -memory-report on a fitting build for region totals.\n";
+        cleanup_temporary_artifacts();
         return show_error("can't link file\n");
+    }
     if(e)
+    {
+        cleanup_temporary_artifacts();
         return e;
+    }
+
+    std::vector<long> final_score;
+    if(link_files.size())
+    {
+        build_artifacts selected;
+        selected.exe = exe_name;
+        selected.map = metrics_map_name;
+        selected.label = metrics_label_name;
+        final_score = candidate_score(selected);
+    }
+    try
+    {
+        if(emit_debug && link_files.size())
+            write_debug_json(os::add_extension(exe_name, ".exdbg.json"), comp, tgt,
+                             target_name, metrics_map_name, metrics_label_name,
+                             optimizer_choice, final_score, resolved_memtop,
+                             resolved_reserve_top, resolved_run_workspace,
+                             resolved_run_workspace_size);
+        if(memory_report)
+        {
+            if(memory_report_file.empty())
+                write_memory_report(std::cerr, comp, tgt, final_score, resolved_memtop,
+                                    resolved_reserve_top, resolved_run_workspace,
+                                    resolved_run_workspace_size);
+            else
+            {
+                std::ofstream report(memory_report_file);
+                if(!report)
+                    return show_error("can't create memory report '" + memory_report_file + "'");
+                write_memory_report(report, comp, tgt, final_score, resolved_memtop,
+                                    resolved_reserve_top, resolved_run_workspace,
+                                    resolved_run_workspace_size);
+            }
+        }
+    }
+    catch(const std::exception &error)
+    {
+        return show_error(error.what());
+    }
 
     // Remove all intermediate files
-    if(!keep_temps)
-        for(auto &name: temp_files)
-            os::remove_file(name);
+    cleanup_temporary_artifacts();
 
     return 0;
 }

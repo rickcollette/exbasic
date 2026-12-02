@@ -122,11 +122,8 @@ and to split big programs into several files.
 - There is no protection against including the same file twice.  If a
   library is included twice, its functions are defined twice, which is an
   error.  Include each library once, in the main file.
-- `INCLUDE` is the only way to build one program from several BASIC
-  files.  Giving two BASIC files to the compiler stops with the error
-  `only one BASIC file can be linked into a program, 'util.bas' is the
-  second one; add it with INCLUDE "util.bas" instead` (see
-  [chapter 19](19-compiler-reference.md)).
+- `INCLUDE` is the textual source-insertion mechanism. Separately compiled,
+  namespaced libraries use `MODULE` and `IMPORT`, described below.
 
 **Where files are searched.** A file name with an absolute path is used as
 it is.  Other names are searched, in order:
@@ -205,6 +202,58 @@ If the libraries are in another folder, for example `/home/ada/atari/lib`, write
 exbasic -I:/home/ada/atari/lib game.bas
 ```
 
+## Separately compiled BASIC modules
+
+A module gives a library a namespace and an explicit public interface. Members
+are private unless their declaration starts with `PUBLIC`; modules have no
+top-level executable statements. Put initialization in a public function.
+
+```basic
+MODULE Math
+PUBLIC DIM Calls AS WORD
+DIM Bias AS WORD
+
+PUBLIC FUNC Initialize(Value AS WORD)
+  Bias = Value
+ENDFUNC
+
+PUBLIC FUNC Add(Value AS WORD) AS WORD
+  INC Calls
+  RETURN Value + Bias
+ENDFUNC
+ENDMODULE
+```
+
+Compile it independently. This writes the target-specific `Math.o` object and
+the versioned `Math.exi` interface:
+
+```text
+exbasic -module -t:atari -o lib/Math lib/Math.bas
+```
+
+Import the module by name and use qualified members. `AS` gives it a shorter
+local alias:
+
+```basic
+IMPORT Math AS M
+M.Initialize(10)
+PRINT M.Add(5)
+PRINT M.Calls
+```
+
+```text
+exbasic -t:atari -module-path:lib program.bas
+```
+
+The compiler locates the `.exi`, automatically links its sibling `.o`, and
+always checks compiler ABI, target, and object hash. It also checks the source
+hash when the original module source is present; an `.exi`/`.o` pair remains
+usable when that source is distributed separately. It rejects access to
+private members, duplicate aliases, stale interfaces, target/ABI mismatches,
+and circular imports. A module may export typed functions, declared native
+functions, and statically sized globals including bounded data. Cross-module
+inlining and dynamic public arrays are not supported.
+
 ## Chaining programs
 
 A program that is too big for the memory of the Atari can be split into
@@ -219,6 +268,7 @@ Loads and runs another program.
 ```
 RUN "device:file"
 RUN string
+RUN string RESULT status
 ```
 (no abbreviation)
 
@@ -229,20 +279,20 @@ _string_ is the file name with its device, like `"D:GAME.XEX"` or
 
 1. It closes channel #7 and opens the file on channel #7 for reading.
 2. If the file can't be opened, `RUN` returns and the program continues
-   with the next statement.  `ERR()` gives the error code (for example
-   170, file not found).  See [chapter 11](11-files-and-devices.md) for
-   the error codes.
+   with the next statement. `ERR()` gives the error code (for example 170,
+   file not found), or `RESULT status` stores it directly. A successful RUN
+   never returns. See [chapter 11](11-files-and-devices.md) for the error codes.
 3. If the program has a `COMMON` statement, the current values of the
    `COMMON` variables are saved in a buffer just below `MEMTOP` (the top
    of the free memory).
 4. Display list interrupts are turned off (their code would be
    overwritten).
-5. A small loader is copied to page 6 (`$0600`-`$06FF`) and reads the new
-   program over the old one.  Initialization segments of the file are
+5. A small loader is copied to the target's configured `run-workspace` and
+   reads the new program over the old one. Initialization segments of the file are
    called as DOS does.  When the file is loaded, the new program starts.
 
 The loaded file can be any Atari binary executable, not only an exBASIC
-program, but it must not load data into page 6 or into the `COMMON`
+program, but it must not load data into the configured RUN workspace or into the `COMMON`
 buffer.  If it does, or if there is an error while reading the file, the
 loader stops and returns to DOS: the old program is already gone at that
 point.
@@ -263,12 +313,12 @@ PRINT "CAN'T LOAD GAME.XEX, ERROR "; ErrorCode
 Declares the variables that are passed to and from other programs.
 
 ```
-COMMON var[$|%] [, var[$|%] ...]
+COMMON var [AS WORD|UWORD|LONG] [, var ...]
 ```
 (no abbreviation)
 
-_var_ are integer, string (`$`) or floating point (`%`) variables.  Arrays
-can't be passed.
+_var_ may be `WORD`, `UWORD`, `LONG`, string (`$`) or floating point (`%`).
+Arrays and bounded `TEXT`/`BLOB` buffers can't be passed.
 
 `COMMON` has two jobs:
 
@@ -298,7 +348,8 @@ Rules:
   executes, and arrays or strings created before that can overwrite them.
 - A string variable that was never assigned is passed as an empty string.
 
-Memory used by the buffer: 2 bytes for each integer, 6 bytes for each
+Memory used by the buffer: 2 bytes for each `WORD`/`UWORD`, 4 bytes for each
+`LONG`, 6 bytes for each
 floating point variable and 256 bytes for each string.  The loaded program
 must not use that memory, which is no problem for exBASIC programs that
 execute `COMMON` first.
@@ -363,7 +414,7 @@ After `CLR`:
 
 - all integer and floating point variables are 0, including the counters
   of `FOR` loops and the private variables of functions;
-- all string variables are empty, and the 256 bytes of each one are
+- all string variables are empty, and the 257 heap bytes of each one are
   freed;
 - all arrays created with `DIM` are freed; they can't be used until their
   `DIM` statement executes again.
@@ -417,14 +468,12 @@ Ends the program.  See [END](06-control-flow.md#end) in chapter 6.
   drawing helpers, sound effects) to separate files and `INCLUDE` them.
   Keep the files of a project in one folder, or give the library folder
   with `-I:`.
-- **Variable slots.** All the variables of a program, including the
-  parameters, named results and `LOCAL` variables of functions and the
-  hidden strings of `+`, share one table of about 256 slots (a floating
-  point variable takes 3).  A very big program can run out of slots; the
-  error then comes from the linker (`too many variables`).  Reuse work
-  variables and prefer integer variables.
-- **Memory.** Check `FRE()` while developing.  Strings use 256 bytes each,
-  and string arrays 256 bytes per assigned element.  See
+- **Variable and frame storage.** Globals use relocatable linked storage;
+  parameters, named results, `LOCAL` variables and hidden function
+  temporaries contribute to per-call frames. There is no fixed slot-count
+  limit, but all storage remains constrained by the selected target.
+- **Memory.** Check `FRE()` while developing. Assigned legacy strings use
+  257 heap bytes each, and string arrays 257 bytes per assigned element. See
   [chapter 20](20-performance-and-memory.md).
 - **Chaining.** When a program no longer fits in memory, split it into
   parts that load each other with `RUN`, and pass the shared state with

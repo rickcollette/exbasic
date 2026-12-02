@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -26,6 +26,8 @@
 #include "synt-sm-list.h"
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <sstream>
 #include <vector>
 
 class target_file
@@ -37,9 +39,51 @@ class target_file
     std::string lib_name;
     std::string cfg_name;
     std::string bin_ext;
+    uint32_t memtop = 0xBC1F;
+    uint32_t reserve_top = 0;
+    uint32_t run_workspace = 0x0600;
+    uint32_t run_workspace_size = 0x0100;
+    std::vector<target::optimization_region> optimization_regions;
     target_file(std::vector<std::string> target_path) : target_path(target_path) {}
     void read_file(std::string fname);
 };
+
+static uint32_t parse_number(const std::string &text, const std::string &key,
+                             const std::string &fname)
+{
+    std::string value = text;
+    int base = 0;
+    if(!value.empty() && value[0] == '$')
+    {
+        value = "0x" + value.substr(1);
+        base = 0;
+    }
+    size_t used = 0;
+    unsigned long result;
+    try
+    {
+        result = std::stoul(value, &used, base);
+    }
+    catch(...)
+    {
+        throw std::runtime_error("Bad numeric value '" + text + "' for " + key +
+                                 " in target file '" + fname + "'");
+    }
+    if(used != value.size() || result > std::numeric_limits<uint16_t>::max())
+        throw std::runtime_error("Bad numeric value '" + text + "' for " + key +
+                                 " in target file '" + fname + "'");
+    return uint32_t(result);
+}
+
+static std::vector<std::string> split_args(const std::string &args)
+{
+    std::vector<std::string> result;
+    std::istringstream input(args);
+    std::string item;
+    while(input >> item)
+        result.push_back(item);
+    return result;
+}
 
 static std::string sub(std::string inp, size_t s, size_t e)
 {
@@ -108,6 +152,45 @@ void target_file::read_file(std::string fname)
                     i = args.find_first_not_of(" \t\r\n", e);
                 }
             }
+            else if(key == "memtop")
+            {
+                memtop = parse_number(args, key, fname);
+            }
+            else if(key == "reserve-top")
+            {
+                reserve_top = parse_number(args, key, fname);
+            }
+            else if(key == "run-workspace")
+            {
+                auto values = split_args(args);
+                if(values.empty() || values.size() > 2)
+                    throw std::runtime_error("run-workspace needs an address and optional size "
+                                             "in target file '" + fname + "'");
+                run_workspace = parse_number(values[0], key, fname);
+                if(values.size() == 2)
+                    run_workspace_size = parse_number(values[1], key, fname);
+                if(!run_workspace_size || run_workspace + run_workspace_size > 0x10000u)
+                    throw std::runtime_error("run-workspace extends past address space in target "
+                                             "file '" + fname + "'");
+            }
+            else if(key == "optimization-region")
+            {
+                auto values = split_args(args);
+                if(values.size() < 2)
+                    throw std::runtime_error("optimization-region needs a name and at least one "
+                                             "segment in target file '" + fname + "'");
+                target::optimization_region region;
+                region.name = values.front();
+                region.segments.assign(values.begin() + 1, values.end());
+                optimization_regions.push_back(region);
+            }
+            else if(key == "clear-optimization-regions")
+            {
+                if(!args.empty())
+                    throw std::runtime_error("clear-optimization-regions takes no arguments in "
+                                             "target file '" + fname + "'");
+                optimization_regions.clear();
+            }
             else if(key == "syntax")
             {
                 size_t i = 0;
@@ -137,6 +220,13 @@ void target::load(std::vector<std::string> target_path,
     cfg_name = f.cfg_name;
     bin_extension = f.bin_ext;
     ca65_args_ = f.ca65_args;
+    memtop_ = f.memtop;
+    reserve_top_ = f.reserve_top;
+    run_workspace_ = f.run_workspace;
+    run_workspace_size_ = f.run_workspace_size;
+    optimization_regions_ = f.optimization_regions;
+    if(reserve_top_ > memtop_ + 1)
+        throw std::runtime_error("reserve-top is larger than the memory ending at MEMTOP");
     // Process all syntax files:
     syntax::preproc pre;
     syntax::parse_state p;

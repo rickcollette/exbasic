@@ -1,0 +1,5 @@
+Name: BYREF and CONST in bytecode mode
+Test: run
+Options: -no-native
+Output:
+ABCDE

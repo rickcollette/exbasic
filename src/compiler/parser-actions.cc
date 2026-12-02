@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -536,6 +536,52 @@ static bool SMB_E_DIM_W(parse &s) { return dim_check(s, 0x3F); }
 // Floating point arrays: up to 5376 * 6 = 32256 bytes
 static bool SMB_E_DIM_F(parse &s) { return dim_check(s, 0x14); }
 
+static bool dimension_type_follows(parse &s, const std::string &type)
+{
+    auto saved = s.pos;
+    s.skipws();
+    std::string as, name;
+    bool matches = s.get_ident(as) && as == "AS" && s.get_ident(name) && name == type;
+    s.pos = saved;
+    return matches;
+}
+
+// UWORD arrays use two bytes per element; LONG arrays use four.
+static bool SMB_E_DIM_U(parse &s)
+{
+    return dimension_type_follows(s, "UWORD") && dim_check(s, 0x3F);
+}
+
+static bool SMB_E_DIM_L(parse &s)
+{
+    return dimension_type_follows(s, "LONG") && dim_check(s, 0x1F);
+}
+
+static bool array_decl_type(parse &s, const std::string &expected,
+                            const std::string &symbol)
+{
+    auto saved = s.pos;
+    s.skipws();
+    std::string as, name;
+    if(!s.get_ident(as) || as != "AS" || !s.get_ident(name) || name != expected)
+    {
+        s.pos = saved;
+        return false;
+    }
+    s.add_text(" AS " + expected);
+    return s.emit_byte(symbol);
+}
+
+static bool SMB_E_TYPE_U(parse &s)
+{
+    return array_decl_type(s, "UWORD", "VT_ARRAY_UWORD");
+}
+
+static bool SMB_E_TYPE_L(parse &s)
+{
+    return array_decl_type(s, "LONG", "VT_ARRAY_LONG");
+}
+
 static bool SMB_E_FOR_SET(parse &s)
 {
     if(!s.jumps.empty())
@@ -770,6 +816,9 @@ static std::string var_key(parse &s, const std::string &name)
         return name + "$";
     if(s.peek('%'))
         return name + "%";
+    auto typed = exb_typed_var_key(s, name);
+    if(!typed.empty())
+        return typed;
     return name;
 }
 
@@ -1093,6 +1142,10 @@ static std::map<std::string, bool (*)(parse &s)> actions = {
     {"E_DIM_B", SMB_E_DIM_B},
     {"E_DIM_W", SMB_E_DIM_W},
     {"E_DIM_F", SMB_E_DIM_F},
+    {"E_DIM_U", SMB_E_DIM_U},
+    {"E_DIM_L", SMB_E_DIM_L},
+    {"E_TYPE_U", SMB_E_TYPE_U},
+    {"E_TYPE_L", SMB_E_TYPE_L},
     {"E_EXIT_LOOP", SMB_E_EXIT_LOOP},
     {"E_LABEL", SMB_E_LABEL},
     {"E_LABEL_CREATE", SMB_E_LABEL_CREATE},
@@ -1124,24 +1177,60 @@ static std::map<std::string, bool (*)(parse &s)> actions = {
     {"E_FUNC_LOCAL", exb_E_FUNC_LOCAL},
     {"E_IN_FUNC", exb_E_IN_FUNC},
     {"E_RET_INT", exb_E_RET_INT},
+    {"E_RET_UWORD", exb_E_RET_UWORD},
+    {"E_RET_LONG", exb_E_RET_LONG},
     {"E_RET_STR", exb_E_RET_STR},
     {"E_RET_FP", exb_E_RET_FP},
     {"E_RET_VI", exb_E_RET_VI},
+    {"E_RET_VU", exb_E_RET_VU},
+    {"E_RET_VL", exb_E_RET_VL},
     {"E_RET_VS", exb_E_RET_VS},
     {"E_RET_VF", exb_E_RET_VF},
     {"E_FUNC_RETURN", exb_E_FUNC_RETURN},
     {"E_FCALL_I", exb_E_FCALL_I},
+    {"E_FCALL_U", exb_E_FCALL_U},
+    {"E_FCALL_L", exb_E_FCALL_L},
     {"E_FCALL_S", exb_E_FCALL_S},
     {"E_FCALL_F", exb_E_FCALL_F},
     {"E_FCALL_STMT", exb_E_FCALL_STMT},
     {"E_FCALL_MULTI", exb_E_FCALL_MULTI},
     {"E_ARG_INT", exb_E_ARG_INT},
+    {"E_ARG_UWORD", exb_E_ARG_UWORD},
+    {"E_ARG_LONG", exb_E_ARG_LONG},
     {"E_ARG_STR", exb_E_ARG_STR},
+    {"E_ARG_STR_REF", exb_E_ARG_STR_REF},
+    {"E_ARG_STR_CONST", exb_E_ARG_STR_CONST},
+    {"E_ARG_BLOB_REF", exb_E_ARG_BLOB_REF},
+    {"E_ARG_BLOB_CONST", exb_E_ARG_BLOB_CONST},
+    {"E_ARG_TEXT_REF", exb_E_ARG_TEXT_REF},
+    {"E_ARG_TEXT_CONST", exb_E_ARG_TEXT_CONST},
     {"E_ARG_FP", exb_E_ARG_FP},
     {"E_ARG_NEXT", exb_E_ARG_NEXT},
     {"E_ARG_BAD", exb_E_ARG_BAD},
     {"E_FCALL_END", exb_E_FCALL_END},
     {"E_FUNC_UNKNOWN", exb_E_FUNC_UNKNOWN},
+    {"E_NATIVE_DECL", exb_E_NATIVE_DECL},
+    {"E_NCALL_I", exb_E_NCALL_I},
+    {"E_NCALL_U", exb_E_NCALL_U},
+    {"E_NCALL_STMT", exb_E_NCALL_STMT},
+    {"E_NARG_INT", exb_E_NARG_INT},
+    {"E_NARG_UWORD", exb_E_NARG_UWORD},
+    {"E_NARG_NEXT", exb_E_NARG_NEXT},
+    {"E_NARG_BAD", exb_E_NARG_BAD},
+    {"E_NCALL_END", exb_E_NCALL_END},
+    {"E_TYPED_DIM", exb_E_TYPED_DIM},
+    {"E_TYPED_STRING_VAR", exb_E_TYPED_STRING_VAR},
+    {"E_TYPED_BLOB_VAR", exb_E_TYPED_BLOB_VAR},
+    {"E_TYPED_TEXT_VAR", exb_E_TYPED_TEXT_VAR},
+    {"E_TYPED_UWORD_VAR", exb_E_TYPED_UWORD_VAR},
+    {"E_TYPED_LONG_VAR", exb_E_TYPED_LONG_VAR},
+    {"E_UWORD_LITERAL", exb_E_UWORD_LITERAL},
+    {"E_LONG_LITERAL", exb_E_LONG_LITERAL},
+    {"E_BLOB_BGET", exb_E_BLOB_BGET},
+    {"E_BLOB_BPUT", exb_E_BLOB_BPUT},
+    {"E_BOUNDED_ASSIGN_BEGIN", exb_E_BOUNDED_ASSIGN_BEGIN},
+    {"E_BOUNDED_ASSIGN_END", exb_E_BOUNDED_ASSIGN_END},
+    {"E_STRING_MUTABLE", exb_E_STRING_MUTABLE},
     {"E_MULTI_TARGETS", exb_E_MULTI_TARGETS},
     {"E_LOOP_EXIT", exb_E_LOOP_EXIT},
     {"E_EMPTY_STRING", exb_E_EMPTY_STRING},

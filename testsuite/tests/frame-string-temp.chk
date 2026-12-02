@@ -1,0 +1,4 @@
+Name: Frame-local implicit STRING concatenation temporary
+Test: run
+Output:
+abcd

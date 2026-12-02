@@ -1,0 +1,3 @@
+FUNC Bad(CONST S AS STRING)
+  S = "X"
+ENDFUNC

@@ -17,11 +17,11 @@ DIM C
 A = 0
 B = 1
 C = 1
-IF A = 0 AND B = C THEN ? "and-eq"
-IF A = 0 AND B <> C THEN ? "bad-ne"
+IF NOT A AND B = C THEN ? "and-eq"
+IF NOT A AND B <> C THEN ? "bad-ne"
 B = 2
-IF A = 0 AND B = C THEN ? "bad-eq"
-IF A = 0 AND B <> C THEN ? "and-ne"
+IF NOT A AND B = C THEN ? "bad-eq"
+IF NOT A AND B <> C THEN ? "and-ne"
 ? "done2"
 
 ' A PUSH that belongs to a call argument list must not be treated as the

@@ -148,8 +148,9 @@ The array name is written without parentheses: `ADR(Table)`.  Word arrays
 use 2 bytes per element, byte arrays 1 byte and floating point arrays 6
 bytes.
 
-A string in memory starts with its length byte, followed by the
-characters.  So `PEEK(ADR(S$))` is the length and `PEEK(ADR(S$) + 1)` the
+A string address points at its length byte, followed by the characters.
+Managed legacy and bounded strings keep a capacity byte immediately before
+the length byte. So `PEEK(ADR(S$))` is the length and `PEEK(ADR(S$) + 1)` the
 first character.  This is different from Atari BASIC and Turbo BASIC XL,
 where `ADR` points to the first character.  A string variable that was
 never assigned has address 0.  The address of a substring like
@@ -263,9 +264,9 @@ ENDFUNC
 Output:
 
 ```
-1 2 3 4 5 6 7 8 9 9 
-0 0 1 2 3 4 5 6 7 8 
-0 0 0 0 0 0 0 0 0 0 
+1 2 3 4 5 6 7 8 9 9
+0 0 1 2 3 4 5 6 7 8
+0 0 0 0 0 0 0 0 0 0
 ```
 
 `MOVE` is useful to copy shapes to Player/Missile memory, to copy the
@@ -348,7 +349,7 @@ Abbreviation: `F.`
 
 Returns the number of bytes between the top of the memory used by arrays
 and strings and MEMTOP (address 741), the top of free memory set by the
-OS.  Arrays take memory when `DIM` runs, and each string variable takes 256
+OS.  Arrays take memory when `DIM` runs, and each string variable takes 257
 bytes the first time it is assigned.  The value changes after `GRAPHICS`,
 because the screen memory sits just below MEMTOP.
 
@@ -367,7 +368,7 @@ Output:
 
 ```
 The array used 10000 bytes
-The string used 256 bytes
+The string used 257 bytes
 ```
 
 A small program on a 48 KB or bigger machine has more than 32767 bytes
@@ -506,6 +507,39 @@ routines, write them in assembly and link them with the program, as the
 next section shows.  The code in a `DATA` array must not depend on its own
 address, because the address of the array is chosen by the linker.
 
+### Declared native functions
+
+An assembly routine can be given a checked BASIC signature instead of
+being called through raw `USR` syntax:
+
+```basic
+DECLARE NATIVE FUNC Add10(X AS WORD) AS WORD AT @ADD_10 USING LEGACY
+DECLARE NATIVE FUNC FastAdd(X AS WORD, Y AS WORD) AS WORD AT @FAST_ADD USING FASTCALL
+
+PRINT Add10(25)
+PRINT FastAdd(1000, 24)
+```
+
+Declarations are collected before the program is compiled, so calls may
+appear before their declaration. A declaration without `AS WORD` is a
+procedure and can only be called as a statement. Parameters support `WORD`,
+`UWORD`, and `ADDRESS`; results support `WORD`, `UWORD`, or no value. Unsupported
+floating-point and `LONG` signatures are rejected rather than assigned an
+ambiguous ABI.
+
+The conventions have ABI version 1:
+
+- `LEGACY` is byte-for-byte compatible with raw `USR`: every 16-bit argument
+  is pushed on the CPU stack low byte then high byte, so the final argument's
+  high byte is on top. The routine removes every argument and returns a word
+  in AX.
+- `FASTCALL` passes the first word in AX. Remaining words use the same CPU
+  stack layout as `LEGACY`. The routine removes the stacked arguments and
+  returns a word in AX.
+
+Raw `USR()` keeps its existing syntax and calling convention. Declarations
+only affect calls made through the declared name.
+
 ## Linking assembly modules
 
 The compiler can assemble and link your own assembly files (for the CA65
@@ -533,7 +567,7 @@ uppercase.  This module has two routines, a table and a zero page byte:
 ```
 ; mylib.asm - assembly module for exBASIC
         .export ADD_10, DOUBLE_SCORE, TABLE, MYZP
-        .import fb_var_SCORE
+        .import eb_var_SCORE
 
         .zeropage
 MYZP:   .res 1
@@ -553,10 +587,10 @@ MYZP:   .res 1
 
 ; USR(@DOUBLE_SCORE) doubles the BASIC variable SCORE in place
 .proc DOUBLE_SCORE
-        asl fb_var_SCORE
-        rol fb_var_SCORE+1
-        lda fb_var_SCORE
-        ldx fb_var_SCORE+1
+        asl eb_var_SCORE
+        rol eb_var_SCORE+1
+        lda eb_var_SCORE
+        ldx eb_var_SCORE+1
         rts
 .endproc
 
@@ -606,22 +640,22 @@ The compiled program exports these symbols, which a module can `.import`:
 
 | Symbol             | Meaning                                                          |
 | ------------------ | ---------------------------------------------------------------- |
-| `fb_var_NAME`      | The variable `NAME` (uppercase, without `%` or `$`)               |
-| `fb_lbl_NAME`      | The `DATA` array or DLI `NAME`                                   |
+| `eb_var_NAME`      | The variable `NAME` (uppercase, without `%` or `$`)               |
+| `eb_lbl_NAME`      | The `DATA` array or DLI `NAME`                                   |
 | `EXB_VARS`, `EXB_VARS_END` | Start and end of the variables                           |
 | `EXB_FREE`         | Start of the free memory for arrays and strings                  |
 | `bytecode_start`   | Start of the compiled program                                    |
 
 The variable symbol is the address of the value:
 
-| Variable type      | At `fb_var_NAME`                                               |
+| Variable type      | At `eb_var_NAME`                                               |
 | ------------------ | -------------------------------------------------------------- |
 | Integer            | 2 bytes, low byte first                                        |
 | Floating point     | 6 bytes, Atari BCD format                                      |
 | String             | 2 bytes: address of the string (length byte, then characters), 0 if never assigned |
 | Array (`DIM`)      | 2 bytes: address of element 0                                  |
 
-The module above uses `fb_var_SCORE` to change the BASIC variable
+The module above uses `eb_var_SCORE` to change the BASIC variable
 `Score`.  If the BASIC program does not use the variable, the link fails
 with an unresolved external.
 
@@ -682,21 +716,23 @@ blocks follow one another in this order:
 | `BYTECODE`          | The compiled program (bytecode and machine code)                   |
 | `CODE`              | Code of linked assembly modules                                    |
 | `ALIGNDATA`         | Page aligned data of assembly modules                              |
-| `BSS`               | P/M state, the 512 byte FUNC frame stack (if recursion is used)    |
+| `BSS`               | P/M state and runtime bookkeeping                                  |
 | `HEAPA`             | The variables, when they don't fit after the jump table            |
 | `EXB_FREE`          | Start of the free memory                                           |
 
-Variables are addressed as "page + 2 * number", so all the variables must
-fit in 512 bytes from the start of their page: integers, strings and
-arrays use 2 bytes each and floating point variables 6 bytes.  A program
-with more fails to assemble with the message `too many variables`.
+Variables use relocatable addresses: `WORD`, `UWORD`, strings and array
+descriptors use 2 bytes, `LONG` uses 4 bytes, and floating-point variables
+use 6 bytes. Declared bounded buffers are fixed linked storage, globally or
+inside their function frame. Globals are limited
+by the linked target regions rather than a page-relative 512-byte table.
 
 Above `EXB_FREE` the memory is used while the program runs:
 
 | From            | To              | Contents                                                     |
 | --------------- | --------------- | ------------------------------------------------------------ |
-| `EXB_FREE`      | grows up        | Arrays (at `DIM`) and strings (at first assignment, 256 bytes each) |
+| `EXB_FREE`      | grows up        | Dynamic arrays and legacy strings allocated at run time             |
 | (free)          |                 | `FRE()` bytes                                                |
+| effective ceiling | grows down    | Active function frames                                      |
 | P/M base        | MEMTOP area     | Player/Missile data, if `PMGRAPHICS` is used                 |
 | MEMTOP + 1      | RAMTOP          | Display list and screen memory of the current mode           |
 
@@ -713,10 +749,11 @@ al 00250F .EXB_FREE
 
 The program, with its runtime, uses $2000 to $250E: about 1.3 KB.
 
-The program must end below $BC20, the bottom of the `GRAPHICS 0` screen
+The effective ceiling is the smaller of the machine's current OS `MEMTOP`
+and the configured target `MEMTOP`, less `reserve-top`. The program must end below $BC20, the bottom of the `GRAPHICS 0` screen
 on a 48 KB machine, or the linker reports an error.  On a machine with
 48 KB or more and no cartridge, MEMTOP is $BC1F in `GRAPHICS 0`, so the
-free memory is roughly $BC1F - `EXB_FREE` bytes.  A `GRAPHICS 8` screen
+free memory is roughly $BC20 - `EXB_FREE` bytes. A `GRAPHICS 8` screen
 takes about 8 KB more.
 
 The DOS loaded before the program uses the memory up to MEMLO (743, 744).
@@ -727,7 +764,7 @@ The first block of the file is a check that DOS runs (through INITAD,
 738-739) before it loads the rest: if MEMLO is above the start address, or
 `EXB_FREE` is above MEMTOP + 1, it prints `ERROR- 19` and goes
 back to DOS, before anything is overwritten (see [Appendix
-B](B-error-messages.md#error-6-not-loaded)).  The check is in page zero,
+B](B-error-messages.md#error-19-not-loaded)).  The check is in page zero,
 where the interpreter loop is loaded next.  A linker configuration of your
 own (`-C:`) needs the `LDCHK` memory area and `initad` line of
 `exbasic.cfg`.

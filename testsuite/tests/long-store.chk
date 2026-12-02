@@ -1,0 +1,5 @@
+Name: LONG scalar initialization and store
+Test: run
+Output:
+7
+1

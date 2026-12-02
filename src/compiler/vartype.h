@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -31,7 +31,13 @@ enum VarType
     VT_ARRAY_STRING,
     VT_ARRAY_FLOAT,
     VT_STRING,
-    VT_FLOAT
+    VT_FLOAT,
+    VT_BLOB,
+    VT_TEXT,
+    VT_UWORD,
+    VT_LONG,
+    VT_ARRAY_UWORD,
+    VT_ARRAY_LONG
 };
 
 // Returns VarType from the type name

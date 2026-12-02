@@ -1,0 +1,8 @@
+Name: BYREF, CONST, and AS function declarations
+Test: run
+Options: -native:all
+Output:
+ABC!!!
+ABC!!!
+[AB]
+14

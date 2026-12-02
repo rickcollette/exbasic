@@ -1,0 +1,4 @@
+Name: Recursive STRING return uses caller-owned frame storage
+Test: run
+Output:
+HELLO

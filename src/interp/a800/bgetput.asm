@@ -1,5 +1,5 @@
 ;
-; FastBasic - Fast basic interpreter for the Atari 8-bit computers
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ; Copyright (C) 2017-2025 Daniel Serpell
 ;
 ; This program is free software; you can redistribute it and/or modify
@@ -27,8 +27,9 @@
 ; Block-GET and Block-PUT
 ; -----------------------
 
-        .import         CIOV_CMD_A, stack_l, stack_h, IOCHN_16, next_ins_incsp_2
-        .importzp       sptr, IOERROR
+        .export         IOCOUNT
+        .import         stack_l, stack_h, IOCHN_16, next_ins_incsp_2
+        .importzp       sptr, IOERROR, next_instruction
 
         .include "atari.inc"
 
@@ -48,6 +49,9 @@
         bne     go
         lda     #1
         sta     IOERROR
+        lda     #0
+        sta     IOCOUNT
+        sta     IOCOUNT+1
         jmp     next_ins_incsp_2
 go:     tya
         ldy     sptr
@@ -70,13 +74,32 @@ bget:
 
         jsr     IOCHN_16
 
+        ; Set the IOCB address and length, then call CIO here so its returned
+        ; transfer length can be exposed before advancing the interpreter.
         pla
-        ; Calls CIO with given command, stores I/O error, and pops stack twice
-        ; (as XIO, which has its own copy so that each is linked alone)
+        sta     ICBAL, x
+        pla
+        sta     ICBAH, x
+        pla
+        sta     ICBLH, x
+        pla
+        sta     ICBLL, x
+        tya
+        sta     ICCOM, x
+        jsr     CIOV
+        sty     IOERROR
+        lda     ICBLL, x
+        sta     IOCOUNT
+        lda     ICBLH, x
+        sta     IOCOUNT+1
         inc     sptr
         inc     sptr
-        jmp     CIOV_CMD_A      ; Note: A is never 0
+        jmp     next_instruction
 .endproc
+
+        .bss
+IOCOUNT:
+        .res    2
 
         .include "deftok.inc"
         deftoken "BPUT"

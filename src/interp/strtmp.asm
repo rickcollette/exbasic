@@ -1,5 +1,5 @@
 ;
-; FastBasic - Fast basic interpreter for the Atari 8-bit computers
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ; Copyright (C) 2017-2025 Daniel Serpell
 ;
 ; This program is free software; you can redistribute it and/or modify
@@ -33,7 +33,7 @@
 ; is preserved, so the result can be assigned with COPY_STR.
 
         .import         get_pointers, get_op_var
-        .importzp       tmp1, saddr, next_instruction
+        .importzp       tmp1, saddr, next_instruction, string_capacity
         .importzp       move_source, move_dest, move_loop
 
         .segment        "RUNTIME"
@@ -71,6 +71,10 @@
 
         ; Copy length and data
         lda     (move_source), y
+        cmp     string_capacity
+        bcc     :+
+        lda     string_capacity
+:
         sta     (move_dest), y
         tay
         bne     copy
@@ -78,11 +82,15 @@
 
 append: lda     (move_dest), y  ; Destination length
         sta     tmp1
-        clc
-        adc     (move_source), y; Source length
+        lda     string_capacity
+        sec
+        sbc     tmp1
+        cmp     (move_source), y
         bcc     :+
-        lda     #255            ; Fix at maximum length
-:       sta     (move_dest), y
+        lda     (move_source), y
+:       clc
+        adc     tmp1
+        sta     (move_dest), y
         sec
         sbc     tmp1
         beq     xit             ; No bytes to copy

@@ -1,0 +1,4 @@
+Name: CONST BLOB parameters are read-only
+Test: compile-error
+Error: CONST parameter 'B#' is read-only
+Error-pos: 5:3

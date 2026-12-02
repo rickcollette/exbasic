@@ -1,0 +1,9 @@
+Name: Separately compiled module import, alias, function, and public bounded globals
+Test: run
+Options: -I:build/modules -t:atari
+Objects: build/modules/Math.o
+Output:
+15
+1
+READY
+0         42

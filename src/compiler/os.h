@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -40,6 +40,8 @@ std::string file_name(const std::string &path);
 std::string dir_name(const std::string &path);
 // Returns true if the path is an absolute path
 bool path_absolute(const std::string &path);
+// Returns an absolute normalized path when the host can resolve it.
+std::string absolute_path(const std::string &path);
 // Changes the filename "extension" to given one.
 std::string add_extension(std::string name, std::string ext);
 // Gets filename extension, normalized to lower-case.
@@ -47,7 +49,8 @@ std::string add_extension(std::string name, std::string ext);
 //        file extensions are ASCII only (like "asm" and "bas").
 std::string get_extension_lower(std::string name);
 // Execute external program, waiting for the result
-int prog_exec(std::string exe, std::vector<std::string> &args);
+int prog_exec(std::string exe, std::vector<std::string> &args,
+              const std::string &capture_file = std::string());
 // OS specific initializations
 void init(const std::string &prog);
 // Remove a file

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://exbasic.dev/schema/exdbg-v1.json",
+  "title": "exBASIC linked debug data",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "target",
+    "optimizer",
+    "memory",
+    "source_files",
+    "linker_segments",
+    "symbols",
+    "address_spans"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "compiler_abi": { "type": "integer", "minimum": 1 },
+    "native_abi_version": { "type": "integer", "minimum": 1 },
+    "target": { "type": "string" },
+    "optimizer": {
+      "type": "object",
+      "required": ["candidate", "regions"]
+    },
+    "memory": {
+      "type": "object",
+      "required": ["memtop_inclusive", "reserve_top", "effective_exclusive"]
+    },
+    "source_files": { "type": "array", "items": { "type": "string" } },
+    "source_lines": { "type": "array", "items": { "type": "object" } },
+    "linker_segments": { "type": "array", "items": { "type": "object" } },
+    "symbols": { "type": "array", "items": { "type": "object" } },
+    "address_spans": { "type": "array", "items": { "type": "object" } },
+    "frames": { "type": "array" },
+    "temporary_pools": { "type": "array" },
+    "fixed_buffers": { "type": "array" },
+    "native_declarations": { "type": "array" },
+    "modules": { "type": "array" },
+    "known_heap_allocations": { "type": "array" }
+  },
+  "additionalProperties": true
+}

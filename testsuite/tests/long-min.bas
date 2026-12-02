@@ -1,0 +1,3 @@
+DIM A AS LONG
+A = 1L
+PRINT A

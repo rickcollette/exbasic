@@ -1,0 +1,4 @@
+Name: Reject oversized constant bounded STRING assignment
+Test: compile-error
+Error: constant string assigned to 'NAME' is 8 bytes, exceeding its STRING(5) capacity
+Error-pos: 2:17

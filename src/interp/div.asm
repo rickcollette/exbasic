@@ -1,5 +1,5 @@
 ;
-; FastBasic - Fast basic interpreter for the Atari 8-bit computers
+; exBASIC - BASIC compiler for the Atari 8-bit computers
 ; Copyright (C) 2017-2025 Daniel Serpell
 ;
 ; This program is free software; you can redistribute it and/or modify
@@ -28,9 +28,9 @@
 ; --------------------
 
         .import         neg_AX, stack_l, stack_h
-        .export         divmod_sign_adjust
+        .export         divmod_sign_adjust, nat_udiv, nat_umod
         .import         err_div0
-        .importzp       tmp1, tmp2, tmp3, divmod_sign, next_ins_incsp, sptr
+        .importzp       tmp1, tmp2, tmp3, divmod_sign, next_ins_incsp, next_instruction, sptr
 
         .segment        "RUNTIME"
 
@@ -50,6 +50,47 @@ pos:    jmp     next_ins_incsp
         bit     divmod_sign
         bvs     EXE_DIV::neg
         jmp     next_ins_incsp
+.endproc
+
+.proc   udiv_prepare
+        sta     tmp1
+        stx     tmp1+1
+        ora     tmp1+1
+        bne     :+
+        jmp     err_div0
+:       ldy     sptr
+        lda     stack_l, y
+        sta     tmp3
+        lda     stack_h, y
+        sta     tmp3+1
+        jmp     udiv16
+.endproc
+
+.proc   EXE_UDIV
+        jsr     nat_udiv
+        jmp     next_instruction
+.endproc
+
+.proc   EXE_UMOD
+        jsr     nat_umod
+        jmp     next_instruction
+.endproc
+
+; Native-code entry points use the same interpreter expression stack but
+; return normally; the caller advances SPTR after the helper returns.
+.proc   nat_udiv
+        jsr     udiv_prepare
+        lda     tmp3
+        ldx     tmp3+1
+        inc     sptr
+        rts
+.endproc
+
+.proc   nat_umod
+        jsr     udiv_prepare
+        ldx     tmp2+1
+        inc     sptr
+        rts
 .endproc
 
 ; Adjust sign for SIGNED div/mod operations
@@ -162,5 +203,7 @@ L4:     dey
         .include "deftok.inc"
         deftoken "DIV"
         deftoken "MOD"
+        deftoken "UDIV"
+        deftoken "UMOD"
 
 ; vi:syntax=asm_ca65

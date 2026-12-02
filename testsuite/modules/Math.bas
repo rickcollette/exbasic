@@ -1,0 +1,23 @@
+MODULE Math
+
+PUBLIC DIM Calls AS WORD
+PUBLIC DIM Label AS STRING(8)
+PUBLIC DIM Packet AS BLOB(4)
+DIM Bias AS WORD
+
+PUBLIC FUNC Add(Value AS WORD) AS WORD
+  INC Calls
+  RETURN Value + Bias
+ENDFUNC
+
+PUBLIC FUNC Init(Value AS WORD)
+  Bias = Value
+  Label = "READY"
+  Packet(0) = 42
+ENDFUNC
+
+FUNC PrivateValue() AS WORD
+  RETURN 99
+ENDFUNC
+
+ENDMODULE

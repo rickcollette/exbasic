@@ -1,3 +1,4 @@
-Name: Too many variables
-Test: compile-error
-Error: too many variables
+Name: More than 512 bytes of global variables
+Test: run
+Output:
+0         299

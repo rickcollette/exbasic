@@ -121,7 +121,7 @@ Important:
   before showing anything, or old memory contents appear as garbage.
 - The P/M block is protected.  Arrays created with `DIM` after
   `PMGRAPHICS`, and string variables assigned for the first time after it
-  (each one takes 256 bytes), can't grow into the block: when there is no
+  (each one takes 257 heap bytes), can't grow into the block: when there is no
   room left below it, the program stops with error 2 (`ERROR- 2`) instead of
   overwriting the shapes.  `FRE()` does not count the P/M block, so it
   shows more memory than the arrays can use.  Create the arrays and assign

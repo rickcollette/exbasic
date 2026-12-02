@@ -1,0 +1,4 @@
+Name: CONST string parameter is read-only
+Test: compile-error
+Error: CONST parameter 'S$' is read-only
+Error-pos: 2:4

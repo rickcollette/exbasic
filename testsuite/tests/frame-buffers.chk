@@ -1,0 +1,6 @@
+Name: Bounded STRING, TEXT, and BLOB storage in recursive call frames
+Test: run
+Output:
+012345678
+45
+77

@@ -1,0 +1,4 @@
+Name: BYREF and CONST BLOB parameters
+Test: run
+Output:
+8

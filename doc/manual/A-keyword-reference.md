@@ -1,10 +1,9 @@
 # Appendix A. Keyword Reference
 
-The table below lists every exBASIC keyword: statements, functions,
-operators, words used inside statements and special symbols.  Each entry has
-the shortest abbreviation, its kind, a one-line summary and a link to the
-full documentation.  The list comes from `src/syntax/*.syn`, and every
-abbreviation was checked by compiling it.
+The table below lists the public exBASIC keywords: statements, functions,
+operators, declaration words and special symbols. Syntax-table abbreviations
+are compile-tested; declaration and module words without an abbreviation must
+be written in full.
 
 ## Abbreviations
 
@@ -39,11 +38,16 @@ handled before compilation.
 | `ABS(n)` | `A.` | function | absolute value of an integer or floating point number | [Expressions](05-expressions.md#abs) |
 | `ADR(x)` | - | function | address of a string, array or variable; also written `&x` | [Memory](16-memory-and-machine-code.md#adr) |
 | `AND` | `A.` | operator | logical AND, result 0 or 1; the right side is evaluated only when needed | [Expressions](05-expressions.md#logical-operators) |
+| `AS` | - | word | introduces an explicit declaration type or import alias | [Variables](04-variables-and-data.md), [Modules](17-program-organization.md#separately-compiled-basic-modules) |
+| `AT` | - | word | gives the assembly address of a declared native function | [Memory](16-memory-and-machine-code.md#declared-native-functions) |
+| `ADDRESS` | - | word | explicit address parameter type for a declared native function | [Memory](16-memory-and-machine-code.md#declared-native-functions) |
 | `ASC(s)` | `AS.` | function | ATASCII code of the first character of a string | [Strings](08-strings.md#asc) |
 | `ATN(x)` | `AT.` | function | arc tangent (floating point) | [Floating Point](09-floating-point.md#atn) |
 | `BGET` | `BG.` | statement | read a block of bytes from a channel to memory | [Files](11-files-and-devices.md#bget) |
 | `BPUT` | `BP.` | statement | write a block of bytes from memory to a channel | [Files](11-files-and-devices.md#bput) |
 | `BYTE` | `B.` | word | byte array type in `DIM` and `DATA` | [Variables](04-variables-and-data.md#dim) |
+| `BLOB` | - | type | declared capacity-bounded binary data | [Variables](04-variables-and-data.md#bounded-strings-large-text-and-binary-blobs) |
+| `BYREF` | - | word | pass mutable string, text or blob storage by reference | [Functions](07-functions.md#parameters) |
 | `CHR$(n)` | - | function | one-character string with the given ATASCII code | [Strings](08-strings.md#chr) |
 | `CLOSE` | `CL.` | statement | close an I/O channel | [Files](11-files-and-devices.md#close) |
 | `CLR` | - | statement | free all arrays and strings, set variables to 0 | [Variables](04-variables-and-data.md#clr) |
@@ -52,7 +56,12 @@ handled before compilation.
 | `COLOR` (in `PRINT`) | `C.` | word | print the next item with its characters changed (inverse video) | [Console I/O](10-console-io.md#print) |
 | `COMMON` | - | statement | declare the variables kept across `RUN` | [Program Organization](17-program-organization.md#common) |
 | `COS(x)` | `CO.` | function | cosine (floating point) | [Floating Point](09-floating-point.md#cos) |
+| `CLONG(x)` | - | function | widen a `WORD` or `UWORD` to signed 32-bit | [Expressions](05-expressions.md#conversions) |
+| `CONST` | - | word | pass a read-only string, text or blob view | [Functions](07-functions.md#parameters) |
+| `CUWORD(x)` | - | function | explicitly reinterpret a `WORD` as unsigned 16-bit | [Expressions](05-expressions.md#conversions) |
+| `CWORD(x)` | - | function | explicitly narrow an integer to signed 16-bit | [Expressions](05-expressions.md#conversions) |
 | `DATA` | `DA.` | statement | define a constant array in the program | [Variables](04-variables-and-data.md#data) |
+| `DECLARE` | - | statement | begin a checked native function declaration | [Memory](16-memory-and-machine-code.md#declared-native-functions) |
 | `DEC` | `DE.` | statement | subtract 1 from an integer variable or array element | [Variables](04-variables-and-data.md#dec) |
 | `DEG` | - | statement | trigonometric functions use degrees | [Floating Point](09-floating-point.md#deg) |
 | `DIM` | `DI.` | statement | create arrays (and variables) | [Variables](04-variables-and-data.md#dim) |
@@ -65,6 +74,7 @@ handled before compilation.
 | `ELSE` | `EL.` | statement | "else" branch of a multi-line `IF`, or of a one-line `IF ... THEN` | [Control Flow](06-control-flow.md#else) |
 | `END` | - | statement | end the program | [Control Flow](06-control-flow.md#end) |
 | `ENDFUNC` | - | statement | end a `FUNC` definition | [Functions](07-functions.md#endfunc) |
+| `ENDMODULE` | - | statement | end a separately compiled module | [Program Organization](17-program-organization.md#separately-compiled-basic-modules) |
 | `ENDIF` | `E.` | statement | end a multi-line `IF` | [Control Flow](06-control-flow.md#endif) |
 | `ERR()` | `E.` | function | result code of the last I/O operation | [Files](11-files-and-devices.md#err) |
 | `EXIT` | `EX.` | statement | leave the innermost loop | [Control Flow](06-control-flow.md#exit) |
@@ -73,8 +83,10 @@ handled before compilation.
 | `EXP10(x)` | `EX.` | function | 10 raised to x (floating point) | [Floating Point](09-floating-point.md#exp10) |
 | `FCOLOR` | `FC.` | statement | set the fill color of `FILLTO` | [Graphics](12-graphics.md#fcolor) |
 | `FILE` | `F.` | word | `DATA` array loaded from a file at compile time | [Variables](04-variables-and-data.md#data) |
+| `FASTCALL` | - | word | native ABI with first 16-bit argument in AX | [Memory](16-memory-and-machine-code.md#declared-native-functions) |
 | `FILLTO` | `FI.` | statement | draw a line and fill the area to its right | [Graphics](12-graphics.md#fillto) |
 | `FOR` | `F.` | statement | start a counting loop | [Control Flow](06-control-flow.md#for) |
+| `FLOAT` | - | type | explicit Atari floating-point declaration type | [Variables](04-variables-and-data.md#floating-point-variables) |
 | `FRE`, `FRE()`, `FRE(x)` | `F.` | function | free memory in bytes, never shown negative | [Memory](16-memory-and-machine-code.md#fre) |
 | `FUNC` | - | statement | start a function definition | [Functions](07-functions.md#func) |
 | `GET` | `GE.` | statement | read a key, or a byte from a channel with `#` | [Console I/O](10-console-io.md#get) |
@@ -82,6 +94,7 @@ handled before compilation.
 | `IF` | `I.` | statement | conditional execution, one line or multi-line | [Control Flow](06-control-flow.md#if) |
 | `INC` | - | statement | add 1 to an integer variable or array element | [Variables](04-variables-and-data.md#inc) |
 | `INCLUDE` | - | directive | insert another source file | [Program Organization](17-program-organization.md#include) |
+| `IMPORT` | - | directive | import a separately compiled BASIC module | [Program Organization](17-program-organization.md#separately-compiled-basic-modules) |
 | `INPUT` | `IN.` | statement | read values from the keyboard or a channel | [Console I/O](10-console-io.md#input) |
 | `INSTR(s, f [, n])` | - | function | position of the string f in s, from position n, or 0 | [Strings](08-strings.md#instr) |
 | `INT(x)` | `I.` | function | a floating point number rounded to the nearest integer | [Floating Point](09-floating-point.md#int) |
@@ -89,8 +102,10 @@ handled before compilation.
 | `KEY()` | `K.` | function | nonzero if a key was pressed | [Sound and Controllers](15-sound-and-controllers.md#key) |
 | `LCASE$(s)` | - | function | a string with its letters in lowercase | [Strings](08-strings.md#ucase-and-lcase) |
 | `LEFT$(s, n)` | - | function | the first n characters of a string | [Strings](08-strings.md#left) |
+| `LEGACY` | - | word | native ABI compatible with the raw `USR` convention | [Memory](16-memory-and-machine-code.md#declared-native-functions) |
 | `LEN(s)` | `L.` | function | length of a string | [Strings](08-strings.md#len) |
 | `LOCAL` | - | statement | declare local variables of a `FUNC` | [Functions](07-functions.md#local) |
+| `LONG` | - | type | signed 32-bit integer declaration type | [Variables](04-variables-and-data.md#integer-variables) |
 | `LOCATE` | `LOC.` | statement | read the color of a point of the screen | [Graphics](12-graphics.md#locate) |
 | `LOG(x)` | - | function | natural logarithm (floating point) | [Floating Point](09-floating-point.md#log) |
 | `LOG10(x)` | `LO.` | function | base 10 logarithm (floating point) | [Floating Point](09-floating-point.md#log10) |
@@ -100,6 +115,7 @@ handled before compilation.
 | `MID$(v$, p [, n]) =` | - | statement | replace characters of a string variable, keeping its length | [Strings](08-strings.md#mid-statement) |
 | `MOD` | `M.` | operator | remainder of an integer division | [Expressions](05-expressions.md) |
 | `MOVE` | `M.` | statement | copy a memory block, from the first byte up | [Memory](16-memory-and-machine-code.md#move) |
+| `MODULE` | - | statement | begin a separately compiled BASIC module | [Program Organization](17-program-organization.md#separately-compiled-basic-modules) |
 | `-MOVE` | `-.` | statement | copy a memory block, from the last byte down | [Memory](16-memory-and-machine-code.md#-move) |
 | `MSET` | `MS.` | statement | fill a memory block with a byte | [Memory](16-memory-and-machine-code.md#mset) |
 | `NCLOSE` | `NC.` | statement | close a FujiNet network channel | [SIO and FujiNet](18-sio-and-fujinet.md#nclose) |
@@ -110,6 +126,7 @@ handled before compilation.
 | `NOTE` | - | statement | get the position in a disk file | [Files](11-files-and-devices.md#note) |
 | `NPUT` | `NP.` | statement | write bytes to a FujiNet network channel | [SIO and FujiNet](18-sio-and-fujinet.md#nput) |
 | `NSTATUS` | `NS.` | statement | read the status of a FujiNet network channel | [SIO and FujiNet](18-sio-and-fujinet.md#nstatus) |
+| `NATIVE` | - | word | identifies a checked assembly function declaration | [Memory](16-memory-and-machine-code.md#declared-native-functions) |
 | `OPEN` | `O.` | statement | open an I/O channel to a device or file | [Files](11-files-and-devices.md#open) |
 | `OR` | `O.` | operator | logical OR, result 0 or 1; the right side is evaluated only when needed | [Expressions](05-expressions.md#logical-operators) |
 | `PADDLE(n)` | `PA.` | function | position of a paddle controller | [Sound and Controllers](15-sound-and-controllers.md#paddle) |
@@ -123,12 +140,14 @@ handled before compilation.
 | `POKE` | `P.` | statement | write a byte to memory | [Memory](16-memory-and-machine-code.md#poke) |
 | `POSITION` | `POS.` | statement | move the cursor or graphics position | [Console I/O](10-console-io.md#position) |
 | `PRINT` | `PRI.` or `?` | statement | print values to the screen or a channel | [Console I/O](10-console-io.md#print) |
+| `PUBLIC` | - | word | exports the following module declaration | [Program Organization](17-program-organization.md#separately-compiled-basic-modules) |
 | `PTRIG(n)` | `PT.` | function | state of a paddle trigger | [Sound and Controllers](15-sound-and-controllers.md#ptrig) |
 | `PUT` | `PU.` | statement | write one character to the screen or a channel | [Console I/O](10-console-io.md#put) |
 | `RAD` | `RA.` | statement | trigonometric functions use radians | [Floating Point](09-floating-point.md#rad) |
 | `RAND(n)` | `R.` | function | random integer from 0 to n - 1 | [Sound and Controllers](15-sound-and-controllers.md#rand) |
 | `REPEAT` | `R.` | statement | start a `REPEAT`/`UNTIL` loop | [Control Flow](06-control-flow.md#repeat) |
 | `RETURN` | `RET.` | statement | return from a `FUNC`, with its results | [Functions](07-functions.md#return) |
+| `RESULT` | - | word | receives direct I/O status or transfer counts | [Files](11-files-and-devices.md) |
 | `RIGHT$(s, n)` | - | function | the last n characters of a string | [Strings](08-strings.md#right) |
 | `RND()` | `RN.` | function | random floating point number from 0 to 1 | [Floating Point](09-floating-point.md#rnd) |
 | `ROM` | - | word | `DATA` array placed with the program code | [Variables](04-variables-and-data.md#data) |
@@ -147,6 +166,7 @@ handled before compilation.
 | `STEP` | `S.` | word | increment of a `FOR` loop | [Control Flow](06-control-flow.md#for) |
 | `STICK(n)` | `S.` | function | direction of a joystick | [Sound and Controllers](15-sound-and-controllers.md#stick) |
 | `STR$(n)` | - | function | a number converted to a string | [Strings](08-strings.md#str) |
+| `STRING` | - | type | string declaration, optionally with a bounded capacity | [Strings](08-strings.md) |
 | `STRIG(n)` | `STR.` | function | state of a joystick button | [Sound and Controllers](15-sound-and-controllers.md#strig) |
 | `TAB` | `T.` | word | in `PRINT`, move to the next multiple of a column count | [Console I/O](10-console-io.md#print) |
 | `THEN` | `T.` | word | one-line `IF`: the rest of the line is conditional, with an optional `ELSE` | [Control Flow](06-control-flow.md#if) |
@@ -154,13 +174,17 @@ handled before compilation.
 | `%TIME` | `%T.` | function | `TIME` as a floating point number, without the 16-bit limit | [Sound and Controllers](15-sound-and-controllers.md#time) |
 | `TIMER` | `T.` | statement | reset `TIME` to 0 | [Sound and Controllers](15-sound-and-controllers.md#timer) |
 | `TO` | `T.` | word | limit of a `FOR` loop | [Control Flow](06-control-flow.md#for) |
+| `TEXT` | - | type | declared large textual storage with a 16-bit length | [Strings](08-strings.md) |
+| `TOSTRING(text)` | - | function | explicitly narrow `TEXT` into a string destination | [Strings](08-strings.md) |
 | `UCASE$(s)` | - | function | a string with its letters in uppercase | [Strings](08-strings.md#ucase-and-lcase) |
 | `UNTIL` | `U.` | statement | end a `REPEAT` loop; also a condition of `DO` and `LOOP` | [Control Flow](06-control-flow.md#until) |
+| `UWORD` | - | type | unsigned 16-bit integer declaration type | [Variables](04-variables-and-data.md#integer-variables) |
 | `USR(a, ...)` | - | function | call a machine code routine | [Memory](16-memory-and-machine-code.md#usr) |
 | `VAL(s)` | `V.` | function | number from a string (integer or floating point) | [Strings](08-strings.md#val) |
 | `WEND` | `WE.` | statement | end a `WHILE` loop | [Control Flow](06-control-flow.md#wend) |
 | `WHILE` | `W.` | statement | start a `WHILE` loop; also a condition of `DO` and `LOOP` | [Control Flow](06-control-flow.md#while) |
 | `WORD` | `W.` | word | word (16-bit) array type in `DIM` and `DATA` | [Variables](04-variables-and-data.md#dim) |
+| `USING` | - | word | selects a declared native calling convention | [Memory](16-memory-and-machine-code.md#declared-native-functions) |
 | `WSYNC` | `W.` | word | in `DLI SET`, wait for the next scan line | [DLIs](14-display-list-interrupts.md#dli) |
 | `XIO` | `X.` | statement | call a CIO command on a channel: `XIO cmd, #ch, aux1, aux2, dev$` | [Files](11-files-and-devices.md#xio) |
 
@@ -184,6 +208,8 @@ Notes:
 | `?` | statement | short form of `PRINT` | [Console I/O](10-console-io.md#print) |
 | `"..."` | constant | string constant; `""` inside is a quote, `"..."$9B` adds a character by its code | [Strings](08-strings.md) |
 | `$` before digits | constant | hexadecimal number, as in `$D01A` | [Language Basics](03-language-basics.md) |
+| `U` after an integer | type | explicit unsigned 16-bit literal, as in `65535U` | [Expressions](05-expressions.md#integer-types) |
+| `L` after an integer | type | explicit signed 32-bit literal, as in `100000L` | [Expressions](05-expressions.md#integer-types) |
 | `$` after a name | type | string variable, array or `FUNC` | [Variables](04-variables-and-data.md) |
 | `%` after a name | type | floating point variable, array or `FUNC` | [Variables](04-variables-and-data.md) |
 | `$(a)` | function | the string stored at address a | [Strings](08-strings.md) |

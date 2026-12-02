@@ -3,6 +3,7 @@
 
 ' Get free memory
 DIM A(0) byte
+DIM Line AS STRING(255)
 max = FRE()
 
 ? "---------------"
@@ -12,13 +13,14 @@ max = FRE()
 ? "--- Read with BGET --"
 ? "Err:",
 st = TIME
-OPEN #1, 4, 0, "D:CARRERA3.BAS"
-? ERR(),
-BGET #1, ADR(A), max
-? ERR(),
-total = DPEEK($358)
-CLOSE #1
-? ERR()
+OPEN #1, 4, 0, "D:CARRERA3.BAS" RESULT status
+? status,
+IF status = 1
+  BGET #1, ADR(A), max RESULT total, status
+  ? status,
+ENDIF
+CLOSE #1 RESULT close_status
+? close_status
 ? "Read:", total
 
 ' Count lines!
@@ -37,20 +39,20 @@ et = TIME
 ? "Time:", et-st
 
 ' Test INPUT speed:
-line$ = ""
+Line = ""
 lines = 0
 ? "--- Read with INPUT --"
 ? "Err:",
 st = TIME
-OPEN #1, 4, 0, "D:CARRERA3.BAS"
-? ERR(),
+OPEN #1, 4, 0, "D:CARRERA3.BAS" RESULT status
+? status,
 WHILE ERR() < 128
-  INPUT #1, line$
+  INPUT #1, Line
   INC lines
 WEND
 ? ERR(),
-CLOSE #1
-? ERR()
+CLOSE #1 RESULT close_status
+? close_status
 et = TIME
 ? "Lines:", lines
 ? "Time:", et-st
@@ -59,22 +61,23 @@ et = TIME
 ? "--- Read with GET --"
 ? "Err:",
 st = TIME
-OPEN #1, 4, 0, "D:CARRERA3.BAS"
-? ERR(),
+OPEN #1, 4, 0, "D:CARRERA3.BAS" RESULT status
+? status,
 
 ' Count lines while reading
 total = 0
 lines = 0
-WHILE ERR() < 128
-  GET #1, x
+DO
+  GET #1, x RESULT status
+  IF status >= 128 THEN EXIT
   IF x = $9b
     INC lines
   ENDIF
   INC total
-WEND
-? ERR(),
-CLOSE #1
-? ERR()
+LOOP
+? status,
+CLOSE #1 RESULT close_status
+? close_status
 
 et = TIME
 ? "Read:", total

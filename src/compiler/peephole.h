@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -21,8 +21,11 @@
 #pragma once
 
 #include "codew.h"
+#include <set>
+#include <string>
 #include <vector>
 
 // Optimizes the code. If "extended" is true, also replaces common sequences
 // with the extended (faster, combined) instructions.
-void do_peephole(std::vector<codew> &code, bool extended);
+void do_peephole(std::vector<codew> &code, bool extended,
+                 const std::set<std::string> &entry_labels = {});

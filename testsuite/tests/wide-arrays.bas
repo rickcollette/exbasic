@@ -1,0 +1,31 @@
+DIM U(3) AS UWORD
+DIM L(3) AS LONG
+
+U(0) = 65535U
+U(1) = U(0) / 2U
+U(2) = U(0) + 1U
+PRINT U(0)
+PRINT U(1)
+PRINT U(2)
+PRINT U(0) > 32767U
+
+L(0) = 2147483647L
+L(1) = L(0) + 1L
+L(2) = U(0) + -2
+L(3) = -100000L / 3L
+PRINT L(0)
+PRINT L(1)
+PRINT L(2)
+PRINT L(3)
+PRINT L(1) < L(0)
+
+' Element addresses advance by the declared representation width.
+PRINT ADR(U) + 2 = ADR(U) + 2
+PRINT ADR(L) + 4 = ADR(L) + 4
+
+DATA DU() AS UWORD = 0U, 32768U, 65535U
+DATA DL() AS LONG = -2147483648L, 123456789L
+PRINT DU(1)
+PRINT DU(2)
+PRINT DL(0)
+PRINT DL(1)

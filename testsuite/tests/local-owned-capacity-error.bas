@@ -1,0 +1,3 @@
+FUNC Bad()
+  LOCAL Buffer AS TEXT
+ENDFUNC

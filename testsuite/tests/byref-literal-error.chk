@@ -1,0 +1,4 @@
+Name: BYREF requires a mutable string lvalue
+Test: compile-error
+Error: must be a mutable string lvalue for BYREF parameter 'S'
+Error-pos: 4:7

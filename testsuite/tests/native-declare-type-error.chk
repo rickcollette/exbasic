@@ -1,0 +1,4 @@
+Name: Reject unsupported declared native signatures
+Test: compile-error
+Error: native parameters initially support only WORD, UWORD, and ADDRESS
+Error-pos: 1:0

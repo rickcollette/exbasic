@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -55,19 +55,19 @@ static char *xstrndup(const char *s, size_t n)
 
 // Flags
 static int verbose;
-static const char *fb_compiler       = "build" PATH_SEP "bin" PATH_SEP "exbasic";
+static const char *eb_compiler       = "build" PATH_SEP "bin" PATH_SEP "exbasic";
 static const char *ca65_path         = "build" PATH_SEP "bin" PATH_SEP "ca65";
 static const char *ld65_path         = "build" PATH_SEP "bin" PATH_SEP "ld65";
-static const char *fb_lib_path       = "build/compiler";
+static const char *eb_lib_path       = "build/compiler";
 static const char *output_dir        = "build/tests";
 
 #define CA65_OPTS   "-t atari -g"
-#define FB_LIB      "exbasic.lib"
-#define FB_CFG_FILE "exbasic.cfg"
-#define FB_PATHS    "-target-path:compiler -syntax-path:src/syntax"
-#define FB_TARGET   "-t:atari"
-#define FB_LIB_ROM  "exbasic-cart.lib"
-#define FB_CFG_FILE_ROM "exbasic-cart.cfg"
+#define EB_LIB      "exbasic.lib"
+#define EB_CFG_FILE "exbasic.cfg"
+#define EB_PATHS    "-target-path:compiler -syntax-path:src/syntax"
+#define EB_TARGET   "-t:atari"
+#define EB_LIB_ROM  "exbasic-cart.lib"
+#define EB_CFG_FILE_ROM "exbasic-cart.cfg"
 
 // Functions to get/put characters to running XEX
 static size_t str_out_pos, str_out_len, str_in_pos, str_in_len;
@@ -498,15 +498,16 @@ static int append_companion_asm(const char *basname, const char *asmname)
 static const char *expected_error;
 // Extra compiler options of the current test
 static const char *compiler_options = "";
+static const char *linker_objects = "";
 
 static int compile_cross(const char *basname, const char *asmname,
                          const char *objname, const char *outname,
                          int comp_ok, int error_pos_line, int error_pos_column,
                          int compile_rom)
 {
-    const char *fb_target = FB_TARGET;
-    const char *libs = compile_rom ? FB_LIB_ROM : FB_LIB;
-    const char *cfg = compile_rom ? FB_CFG_FILE_ROM : FB_CFG_FILE;
+    const char *eb_target = EB_TARGET;
+    const char *libs = compile_rom ? EB_LIB_ROM : EB_LIB;
+    const char *cfg = compile_rom ? EB_CFG_FILE_ROM : EB_CFG_FILE;
     char *cmd = 0;
     char *out = calloc(8192, 1);
     int e = -1;
@@ -516,7 +517,7 @@ static int compile_cross(const char *basname, const char *asmname,
     unlink(objname);
     unlink(outname);
 
-    if (asprintf(&cmd, "%s " FB_PATHS " %s %s -c -o %s %s", fb_compiler, fb_target,
+    if (asprintf(&cmd, "%s " EB_PATHS " %s %s -c -o %s %s", eb_compiler, eb_target,
                  compiler_options, asmname, basname) < 0)
     {
         fprintf(stderr, "%s: memory error.\n", basname);
@@ -568,7 +569,7 @@ static int compile_cross(const char *basname, const char *asmname,
         free(cmd);
         if (asprintf(&cmd, "%s %s -o %s -I %s/asminc %s", ca65_path,
                      CA65_OPTS, objname,
-                     fb_lib_path, asmname) < 0)
+                     eb_lib_path, asmname) < 0)
         {
             fprintf(stderr, "%s: memory error.\n", asmname);
             goto xit;
@@ -583,8 +584,8 @@ static int compile_cross(const char *basname, const char *asmname,
 
         // Now, link to XEX / ROM
         free(cmd);
-        if (asprintf(&cmd, "%s -C %s/%s -o %s %s %s/%s", ld65_path, fb_lib_path,
-                     cfg, outname, objname, fb_lib_path, libs) < 0)
+        if (asprintf(&cmd, "%s -C %s/%s -o %s %s %s %s/%s", ld65_path, eb_lib_path,
+                     cfg, outname, objname, linker_objects, eb_lib_path, libs) < 0)
         {
             fprintf(stderr, "%s: memory error.\n", asmname);
             goto xit;
@@ -851,6 +852,7 @@ int exbtest(const char *fname)
      *   The expected output, up to the end of the file.
      */
     char *name = 0, *expected_out = 0, *input_buf = 0, *error_data = 0, *options_data = 0;
+    char *objects_data = 0;
     // Expected content of files written during the run
     struct file_check checks[16];
     int nchecks = 0;
@@ -961,6 +963,8 @@ int exbtest(const char *fname)
         }
         else if (!strcasecmp(key, "options"))
             options_data = strdup(buf);
+        else if (!strcasecmp(key, "objects"))
+            objects_data = strdup(buf);
         else if (!strcasecmp(key, "program"))
         {
             if (n < 2 || !*buf)
@@ -1080,6 +1084,7 @@ int exbtest(const char *fname)
         error_data = strdup("");
     expected_error = error_data;
     compiler_options = options_data ? options_data : "";
+    linker_objects = objects_data ? objects_data : "";
 
     // Get file names from test file
     const char *ext = strrchr(fname, '.');
@@ -1212,7 +1217,9 @@ int exbtest(const char *fname)
     free(cmd_out);
     free(error_data);
     free(options_data);
+    free(objects_data);
     compiler_options = "";
+    linker_objects = "";
     free(input_buf);
     free(expected_out);
     free(name);
@@ -1252,8 +1259,8 @@ int main(int argc, char **argv)
                         " -l <lib-path>: Sets path for the libraries and includes [%s]\n"
                         " -a <ca65-path>: Sets path for the CA65 assembler [%s]\n"
                         " -k <ld65-path>: Sets path for the LD65 linker [%s]\n",
-                        argv[0], fb_compiler,
-                        fb_lib_path, ca65_path, ld65_path);
+                        argv[0], eb_compiler,
+                        eb_lib_path, ca65_path, ld65_path);
                 return 0;
             case 'v': // verbose
                 verbose = 1;
@@ -1265,10 +1272,10 @@ int main(int argc, char **argv)
                 ld65_path = optarg;
                 break;
             case 'f': // cross-compiler path
-                fb_compiler = optarg;
+                eb_compiler = optarg;
                 break;
             case 'l': // cross libraries path
-                fb_lib_path = optarg;
+                eb_lib_path = optarg;
                 break;
             default:
                 return EXIT_FAILURE;

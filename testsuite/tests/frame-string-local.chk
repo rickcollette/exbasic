@@ -1,0 +1,4 @@
+Name: Recursive STRING local uses frame storage
+Test: run
+Output:
+HELLO

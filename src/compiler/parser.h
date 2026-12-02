@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -46,7 +46,7 @@ class parse
     static const int MAX_RECURSE_LEVEL = 200;
 
   public:
-    static constexpr auto label_prefix = "fb_lbl_";
+    static constexpr auto label_prefix = "eb_lbl_";
     class saved_error
     {
       public:
@@ -165,6 +165,19 @@ class parse
     std::vector<std::string> block_order; // blocks in order of creation
     std::vector<std::string> block_stack;
     std::map<std::string, int> vars;
+    // Names declared with AS, mapped to their legacy internal key.  Bounded
+    // STRING buffers keep their declared capacity here.
+    std::map<std::string, std::string> typed_vars;
+    struct bounded_buffer
+    {
+        VarType type = VT_STRING;
+        unsigned capacity = 0;
+    };
+    std::map<std::string, bounded_buffer> bounded_buffers;
+    int bounded_assignment_capacity = -1;
+    size_t bounded_assignment_expr_start = 0;
+    std::string bounded_assignment_name;
+    VarType bounded_assignment_type = VT_UNDEF;
     std::map<std::string, labelType> labels;
     std::map<std::string, std::string> block_names; // internal loop label -> name
     std::vector<jump> jumps;
@@ -174,11 +187,19 @@ class parse
     std::string last_label; // Last label being defined (FUNC or DATA)
 
     // exBASIC language features, see parser-exbasic.cc
+    enum param_mode
+    {
+        PM_VALUE,
+        PM_BYREF,
+        PM_CONST
+    };
     // A typed name: parameter, result or local variable of a FUNC
     struct typed_name
     {
         std::string name;
         VarType type;
+        param_mode mode = PM_VALUE;
+        bool explicit_type = false;
     };
     // FUNC definition, collected by a pre-scan of the source so that
     // functions can be called before they are defined.
@@ -189,7 +210,13 @@ class parse
         std::vector<typed_name> params;
         std::vector<typed_name> results; // named results, or one unnamed
         bool named_results = false;
-        std::vector<std::string> locals; // variable keys saved in recursion
+        bool explicit_return_type = false;
+        std::vector<std::string> locals; // variable keys stored in each call frame
+        std::map<std::string, unsigned> frame_offsets;
+        unsigned frame_size = 0;
+        // Reference parameters occupy only their pointer descriptor. Owned
+        // strings also reserve their Pascal-string buffer in the frame.
+        std::set<std::string> reference_locals;
         int line = 0;
         bool defined = false;
     };
@@ -197,6 +224,8 @@ class parse
     enum fcall_kind
     {
         FC_INT,       // in an integer expression
+        FC_UWORD,     // in an unsigned integer expression
+        FC_LONG,      // in a long integer expression
         FC_STRING,    // in a string expression
         FC_FLOAT,     // in a floating point expression
         FC_STATEMENT, // as a statement, results are discarded
@@ -208,11 +237,41 @@ class parse
         fcall_kind kind;
         size_t start;              // input position of the call
         std::vector<size_t> args;  // code size after each parsed argument
+        std::vector<std::string> result_keys; // caller-owned return storage
+    };
+    enum native_abi
+    {
+        NA_LEGACY,
+        NA_FASTCALL
+    };
+    struct native_info
+    {
+        std::string name;
+        std::string symbol;
+        std::vector<typed_name> params;
+        VarType result_type = VT_WORD;
+        bool returns_value = false;
+        native_abi abi = NA_LEGACY;
+        int line = 0;
+    };
+    struct native_call_ctx
+    {
+        std::string name;
+        bool statement = false;
+        size_t start = 0;
+        std::vector<size_t> args;
     };
     std::map<std::string, func_info> funcs;
+    std::map<std::string, native_info> native_funcs;
+    std::set<std::string> read_only_vars;
     std::string cur_func;                  // FUNC being parsed
     std::string cur_func_loop;             // its loop label
     std::vector<fcall_ctx> fcalls;         // nested calls being parsed
+    unsigned call_result_id = 0;
+    // Stable caller-owned return slots. Sequential calls with the same call
+    // shape reuse storage, while nested arguments get distinct slots.
+    std::map<std::string, unsigned> call_result_slots;
+    std::vector<native_call_ctx> native_calls;
     std::vector<typed_name> multi_targets; // targets of "A, B = F()"
     // Values in the RETURN being parsed, with the code size after each one
     std::vector<std::pair<VarType, size_t>> ret_vals;
@@ -626,6 +685,11 @@ class parse
     bool emit_word(int x)
     {
         code->push_back(codew::cword(x, linenum));
+        return true;
+    }
+    bool emit_dword(uint32_t x)
+    {
+        code->push_back(codew::cdword(x, linenum));
         return true;
     }
     bool emit_fp(atari_fp x)

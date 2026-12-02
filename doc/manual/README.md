@@ -3,7 +3,7 @@
 exBASIC %VERSION% is a compiled BASIC for the Atari 8-bit home computers
 (400, 800, XL and XE).  You write programs on a modern computer with any text
 editor, and the `exbasic` compiler turns them into Atari executables (`.XEX`)
-or cartridge images (`.ROM`).  exBASIC is based on FastBasic by Daniel
+or cartridge images (`.ROM`).  exBASIC is maintained as exBASIC by Daniel
 Serpell.
 
 This manual describes the whole language, the Atari-specific statements and
@@ -71,4 +71,4 @@ order; the rest of the manual is a reference that you can read in any order.
 - [Appendix B.  Error Messages](B-error-messages.md): compiler and runtime
   errors, their causes and fixes.
 - [Appendix C.  Differences from Other BASICs](C-differences.md): Atari BASIC,
-  Turbo BASIC XL and FastBasic, with porting tips.
+  Turbo BASIC XL and earlier compiler releases, with porting tips.

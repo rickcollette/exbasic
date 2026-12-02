@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -20,19 +20,28 @@
 #pragma once
 
 #include "atarifp.h"
+#include <cstdint>
 #include <stdexcept>
 
 // Assembly symbol of a variable, from its key: integer variables are
-// "fb_var_NAME", strings (key ending in '$') "fb_str_NAME" and floating point
-// (key ending in '%') "fb_flt_NAME", so the same name can be used for the
-// three types.
+// "eb_var_NAME", strings (key ending in '$') "eb_str_NAME" and floating point
+// (key ending in '%') "eb_flt_NAME", and blobs (internal key ending in '#')
+// "eb_blob_NAME".
 inline std::string var_symbol(const std::string &key)
 {
     if(!key.empty() && key.back() == '$')
-        return "fb_str_" + key.substr(0, key.size() - 1);
+        return "eb_str_" + key.substr(0, key.size() - 1);
     if(!key.empty() && key.back() == '%')
-        return "fb_flt_" + key.substr(0, key.size() - 1);
-    return "fb_var_" + key;
+        return "eb_flt_" + key.substr(0, key.size() - 1);
+    if(!key.empty() && key.back() == '#')
+        return "eb_blob_" + key.substr(0, key.size() - 1);
+    if(!key.empty() && key.back() == '!')
+        return "eb_text_" + key.substr(0, key.size() - 1);
+    if(!key.empty() && key.back() == '^')
+        return "eb_uword_" + key.substr(0, key.size() - 1);
+    if(!key.empty() && key.back() == '&')
+        return "eb_long_" + key.substr(0, key.size() - 1);
+    return "eb_var_" + key;
 }
 
 class codew
@@ -45,6 +54,7 @@ class codew
         byte_str, // One byte, as a label
         word,     // Two bytes, as number (-32768 to 32767)
         word_str, // Two bytes, as a label
+        dword,    // Four bytes, as an unsigned bit pattern
         varn,     // A variable number
         label,    // A label (target of a jump)
         fp,       // A FP number, 6 bytes.
@@ -128,6 +138,14 @@ class codew
         c.num = n;
         return c;
     }
+    static codew cdword(uint32_t n, int lnum)
+    {
+        codew c;
+        c.type = dword;
+        c.lnum = lnum;
+        c.num = int(n);
+        return c;
+    }
     static codew casm(std::string s, int lnum)
     {
         codew c;
@@ -177,6 +195,7 @@ class codew
     bool is_byte() const { return type == byte; }
     bool is_varn() const { return type == varn; }
     bool is_word() const { return type == word; }
+    bool is_dword() const { return type == dword; }
     bool is_sbyte() const { return type == byte_str; }
     bool is_sword() const { return type == word_str; }
     bool is_label() const { return type == label; }
@@ -204,7 +223,7 @@ class codew
     }
     int get_val() const
     {
-        if(type == byte || type == word)
+        if(type == byte || type == word || type == dword)
             return num;
         else
             throw std::runtime_error("internal error: not a value");
@@ -234,6 +253,8 @@ class codew
             return "\t.byte\t" + std::to_string(num & 0xFF);
         case word:
             return "\t.word\t" + std::to_string(num & 0xFFFF);
+        case dword:
+            return "\t.dword\t" + std::to_string(uint32_t(num));
         case varn:
             return "\tmakevar\t" + var_symbol(str);
         case byte_str:

@@ -4,3 +4,7 @@ config exbasic.cfg
 ca65 -tatari
 library exbasic.lib
 extension .xex
+memtop $BC1F
+reserve-top 0
+run-workspace $0600 $0100
+optimization-region MAIN JUMPTAB HEAP RUNTIME DATA BYTECODE CODE ALIGNDATA BSS HEAPA ENDMARK

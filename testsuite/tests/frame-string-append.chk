@@ -1,0 +1,4 @@
+Name: Frame-local implicit STRING append
+Test: run
+Output:
+abcd

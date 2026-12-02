@@ -2,16 +2,19 @@
 
 ## Kinds of expressions
 
-An expression computes a value.  exBASIC has four kinds of expressions:
+An expression computes a value. exBASIC has these value kinds:
 
 | Kind | Values | Examples |
 | --- | --- | --- |
-| Integer | -32768 to 32767 | `Count + 1`, `PEEK(764)`, `X MOD 8` |
+| `WORD` | signed 16-bit | `Count + 1`, `PEEK(764)`, `X MOD 8` |
+| `UWORD` | unsigned 16-bit | `Address + 1U`, `65535U / 2U` |
+| `LONG` | signed 32-bit | `Total + 100000L`, `U + W` |
 | Floating point | Atari BCD numbers | `Radius% * 2.0`, `SIN(Angle%)` |
 | String | Text of 0 to 255 characters | `Name$ + "!"`, `STR$(Score)` |
 | Logical | True (1) or false (0) | `X > 10`, `Ready AND NOT Done` |
 
-Integers are the default.  An expression is floating point when it contains
+`WORD` is the legacy default. Suffix `U` requests a `UWORD` literal and
+suffix `L` requests a `LONG` literal. An expression is floating point when it contains
 floating point variables, constants with a decimal point or an exponent,
 or floating point functions (see [Mixing integers and floating point](#mixing-integers-and-floating-point)).
 
@@ -90,6 +93,26 @@ comparison `1 = 0`.  In the last, `AND` is applied before `OR`.
 
 ## Integer arithmetic
 
+### Integer types
+
+`WORD` is signed 16-bit, `UWORD` is unsigned 16-bit, and `LONG` is signed
+32-bit. Operations wrap in the result width using two's-complement bits.
+An operation containing `LONG` has a `LONG` result. Mixing `WORD` and
+`UWORD` also produces `LONG`; otherwise the operands keep their common
+16-bit type. Comparisons and `/`/`MOD` use unsigned rules when both operands
+are `UWORD`.
+
+```basic
+DIM U AS UWORD
+DIM L AS LONG
+U = 65535U
+L = U + -2
+PRINT U / 2U, L
+```
+
+Use `CWORD`, `CUWORD`, and `CLONG` to make narrowing or signedness changes
+explicit. Bytecode and native code implement the same rules.
+
 ### + - * / MOD
 Integer addition, subtraction, multiplication, division and remainder.
 
@@ -102,13 +125,13 @@ a MOD b
 ```
 Abbreviation: `M.` for `MOD`
 
-All integer operations work on 16-bit signed numbers and give a 16-bit
-result.  The only one that can stop the program is a division by zero.
+The examples below use the default `WORD` type. The only arithmetic error
+that can stop the program is division by zero.
 
 **Overflow.** Results that do not fit in -32768 to 32767 wrap around: only
 the low 16 bits of the result are kept.  `32767 + 1` is -32768 and
-`300 * 300` is 24464 (90000 - 65536).  Use floating point when values can be
-larger.
+`300 * 300` is 24464 (90000 - 65536). Use `LONG` when exact whole-number
+values need a wider range.
 
 **Division** gives the quotient truncated toward zero: `7 / 2` is 3 and
 `-7 / 2` is -3.
@@ -165,7 +188,7 @@ PRINT
 Output:
 
 ```
-5 6 7 0 1 2 3 
+5 6 7 0 1 2 3
 ```
 
 ### Unary - and +
@@ -485,12 +508,18 @@ Output:
 | --- | --- | --- |
 | Integer | Floating point | Automatic in floating point expressions and assignments. |
 | Floating point | Integer | `INT(x)` rounds to the nearest integer; halves round away from zero. |
+| `WORD` or `UWORD` | `LONG` | Automatic widening. |
+| `UWORD` or `LONG` | `WORD` | `CWORD(x)`; keeps the low 16 bits. |
+| `WORD` | `UWORD` | `CUWORD(x)`; keeps the same 16 bits. |
+| `WORD` or `UWORD` | `LONG` | `CLONG(x)`; sign- or zero-extends according to the source type. |
 | Logical | Integer | Automatic: true is 1, false is 0. |
 | Integer | Logical | Automatic in conditions: 0 is false, other values are true. |
 | Number | String | `STR$(x)` |
 | String | Number | `VAL(text$)`, integer or floating point depending on the expression. |
 | Character code | String | `CHR$(code)` |
 | String | Character code | `ASC(text$)` |
+| `STRING` | `TEXT` | Automatic widening into the destination. |
+| `TEXT` | `STRING` | `TOSTRING(text)`; destination capacity controls truncation. |
 
 `INT` does not truncate: `INT(2.5)` is 3, `INT(-2.5)` is -3 and `INT(2.4)`
 is 2.  To truncate, subtract 0.5 from positive values (or add it to negative
@@ -670,9 +699,8 @@ integer.  exBASIC handles this so that the value is never shown negative:
   floating point variable to keep the exact value.
 
 ```basic
-' Show the free memory and the memory used by an array
-PRINT "FREE BYTES: "; FRE()
-IF FRE() > 1000 THEN PRINT "ENOUGH MEMORY"
+' Check free memory and measure the memory used by an array
+PRINT "MORE THAN 1000 BYTES FREE: "; FRE() > 1000
 Before = FRE()
 DIM Buffer(99)
 PRINT "THE ARRAY USES "; Before - FRE(); " BYTES"
@@ -681,13 +709,12 @@ PRINT "THE ARRAY USES "; Before - FRE(); " BYTES"
 Output:
 
 ```
-FREE BYTES: 39573
-ENOUGH MEMORY
+MORE THAN 1000 BYTES FREE: 1
 THE ARRAY USES 200 BYTES
 ```
 
-The free memory depends on the computer, the DOS and the graphics mode, so
-the first number varies.  Opening a graphics mode with `GRAPHICS` moves
+The exact free-memory value depends on the computer, the DOS and the graphics
+mode. Opening a graphics mode with `GRAPHICS` moves
 `MEMTOP` and changes the result (see [chapter 12](12-graphics.md)).
 
 ## List of all functions

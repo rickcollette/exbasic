@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -18,14 +18,18 @@
 
 // os.cc: Host OS functions
 #include "os.h"
+#include <cstdio>
 #include <memory>
 #include <sys/stat.h>
 
 #ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #define HAVE_DRIVE 1
 static const char *path_sep = "\\/";
 #else
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -45,6 +49,22 @@ bool os::path_absolute(const std::string &path)
         return true;
     else
         return false;
+}
+
+std::string os::absolute_path(const std::string &path)
+{
+#ifdef _WIN32
+    char buffer[MAX_PATH];
+    auto length = GetFullPathNameA(path.c_str(), MAX_PATH, buffer, nullptr);
+    return length && length < MAX_PATH ? std::string(buffer, length) : path;
+#else
+    char *resolved = realpath(path.c_str(), nullptr);
+    if(!resolved)
+        return path;
+    std::string result(resolved);
+    free(resolved);
+    return result;
+#endif
 }
 
 std::string os::full_path(const std::string &path, const std::string &filename)
@@ -156,7 +176,8 @@ std::vector<std::string> os::get_search_path(const std::string &filename)
     return ret;
 }
 
-int os::prog_exec(std::string exe, std::vector<std::string> &args)
+int os::prog_exec(std::string exe, std::vector<std::string> &args,
+                  const std::string &capture_file)
 {
     std::vector<const char *> pargs;
 #ifdef _WIN32
@@ -174,9 +195,33 @@ int os::prog_exec(std::string exe, std::vector<std::string> &args)
     for(const auto &s : esc_args)
         pargs.push_back(s.c_str());
     pargs.push_back(nullptr);
-    // win32 has the "spawn" function that calls the program and waits
-    // for termination:
-    return _spawnv(_P_WAIT, exe_path.c_str(), (char **)pargs.data());
+    int saved_out = -1, saved_err = -1, capture = -1;
+    if(!capture_file.empty())
+    {
+        fflush(stdout);
+        fflush(stderr);
+        capture = _open(capture_file.c_str(), _O_CREAT | _O_TRUNC | _O_WRONLY | _O_BINARY,
+                        _S_IREAD | _S_IWRITE);
+        if(capture < 0)
+            return -1;
+        saved_out = _dup(_fileno(stdout));
+        saved_err = _dup(_fileno(stderr));
+        _dup2(capture, _fileno(stdout));
+        _dup2(capture, _fileno(stderr));
+    }
+    // win32 has the "spawn" function that calls the program and waits.
+    int status = _spawnv(_P_WAIT, exe_path.c_str(), (char **)pargs.data());
+    if(capture >= 0)
+    {
+        fflush(stdout);
+        fflush(stderr);
+        _dup2(saved_out, _fileno(stdout));
+        _dup2(saved_err, _fileno(stderr));
+        _close(saved_out);
+        _close(saved_err);
+        _close(capture);
+    }
+    return status;
 #else
     auto exe_path = os::compiler_path(exe);
     // Create a vector with C pointers
@@ -206,6 +251,15 @@ int os::prog_exec(std::string exe, std::vector<std::string> &args)
         sigaction(SIGINT, &sa, nullptr);
         sigaction(SIGQUIT, &sa, nullptr);
         sigprocmask(SIG_SETMASK, &oldmask, nullptr);
+        if(!capture_file.empty())
+        {
+            int fd = open(capture_file.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+            if(fd < 0)
+                _exit(126);
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            close(fd);
+        }
         // Exec process
         execv(exe_path.c_str(), (char **)pargs.data());
         // If we got here, it is an error

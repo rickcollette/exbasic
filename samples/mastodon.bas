@@ -4,10 +4,12 @@
 unit=8
 
 ' URL to Mastodon Server
-url$="N:HTTPS://oldbytes.space/api/v1/timelines/public?limit=1"$9B
+DIM Url AS STRING(96)
+Url="N:HTTPS://oldbytes.space/api/v1/timelines/public?limit=1"$9B
 
 ' QUERY string
-query$=""
+DIM Query AS STRING(48)
+Query=""
 
 ' QUERY result
 DIM result(1024) BYTE
@@ -30,7 +32,7 @@ FUNC nparsejson()
 ENDFUNC
 
 FUNC njsonquery()
- SIO $71, unit, $51, $80, &query$+1, $1f, 256, 12, 0
+ SIO $71, unit, $51, $80, &Query+1, $1f, 256, 12, 0
 ENDFUNC
 
 FUNC showresult()
@@ -39,7 +41,7 @@ FUNC showresult()
 
  IF PEEK($02ED) > 128
   PRINT "Could not fetch query:"
-  PRINT query$
+  PRINT Query
   EXIT
  ENDIF
 
@@ -50,7 +52,7 @@ ENDFUNC
 
 FUNC mastodon()
  ' Open connection
- NOPEN unit, 12, 0, url$
+ NOPEN unit, 12, 0, Url
 
  ' If not successful, then exit.
  IF SERR()<>1
@@ -73,11 +75,11 @@ FUNC mastodon()
  ENDIF
 
  ' Show latest post
- query$="N:/0/account/display_name"$9B
+ Query="N:/0/account/display_name"$9B
  showresult()
- query$="N:/0/created_at"$9B
+ Query="N:/0/created_at"$9B
  showresult()
- query$="N:/0/content"$9B
+ Query="N:/0/content"$9B
  showresult()
 
  NCLOSE unit

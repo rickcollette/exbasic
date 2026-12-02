@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Benchmarks: exBASIC against Atari BASIC, Altirra BASIC and FastBasic.
+"""Benchmarks: exBASIC against Atari BASIC, Altirra BASIC and upstream compiler.
 
-Each program (atari/*.lst for Atari BASIC and Altirra BASIC, fastbasic/*.bas,
+Each program (atari/*.lst for Atari BASIC and Altirra BASIC, upstream/*.bas,
 exbasic/*.bas) runs in Altirra under wine, in an 800XL with 64 KB, NTSC, the
 Atari XL OS rev. 2 (with its floating point package) and no DOS. The program
 measures itself with the frame counter (RTCLOK) and writes to H:R.TXT:
@@ -18,12 +18,12 @@ Atari BASIC and Altirra BASIC ENTER the listing from H:, SAVE it (for the
 file size) and RUN it; the compiled programs are booted as executables.
 
 usage: bench.py [-j N] [system ...] [-p prog ...]   then: bench.py --report
-  systems: atari altirra fastbasic exbasic (all by default)
+  systems: atari altirra upstream exbasic (all by default)
   results: build/bench/results.json; --report prints the Markdown tables
 
 Needs wine, xvfb-run, Altirra (ALTIRRA_EXE), the Atari XL OS ROM (BENCH_XLOS)
 and the Atari BASIC rev. C ROM (BENCH_BASIC); Altirra BASIC is Altirra's own.
-FastBasic: FASTBASIC (the 4.x compiler, with its libraries next to it).
+upstream compiler: UPSTREAM_BASIC (the 4.x compiler, with its libraries next to it).
 """
 import concurrent.futures
 import json
@@ -43,11 +43,11 @@ HOME = Path.home()
 ALTIRRA = Path(os.environ.get('ALTIRRA_EXE', HOME / 'AtariMutineer/Privateer/tools/altirra/4.40/Altirra64.exe'))
 XLOS = Path(os.environ.get('BENCH_XLOS', HOME / 'AtariMutineer/MutineerBASIC/build/native-atari800/lprint/rom/ATARIXL.ROM'))
 ABASIC = Path(os.environ.get('BENCH_BASIC', HOME / 'AtariMutineer/MutineerBASIC/build/native-atari800/lprint/rom/ATARIBAS.ROM'))
-FASTBASIC = Path(os.environ.get('FASTBASIC', HOME / 'fb/fastbasic'))
+UPSTREAM_BASIC = Path(os.environ.get('UPSTREAM_BASIC', HOME / 'fb/upstream'))
 EXBASIC = Path(os.environ.get('EXBASIC', ROOT / 'build/compiler/exbasic'))
 
-SYSTEMS = ['atari', 'altirra', 'fastbasic', 'exbasic']
-NAMES = {'atari': 'Atari BASIC', 'altirra': 'Altirra BASIC', 'fastbasic': 'FastBasic 4.7',
+SYSTEMS = ['atari', 'altirra', 'upstream', 'exbasic']
+NAMES = {'atari': 'Atari BASIC', 'altirra': 'Altirra BASIC', 'upstream': 'upstream compiler 4.7',
          'exbasic': 'exBASIC 1.0'}
 PROGS = [  # name, description
     ('sieve', 'Sieve of Eratosthenes, 8191 flags'),
@@ -99,9 +99,9 @@ def compile_prog(system, prog, dest):
     src = HERE / system / (prog + '.bas')
     shutil.copy(src, dest / (prog + '.bas'))          # (the .asm and .o go there too)
     xex = dest / (prog + '.xex')
-    if system == 'fastbasic':
+    if system == 'upstream':
         target = 'atari-fp' if '%' in src.read_text() else 'atari-int'
-        cmd = [str(FASTBASIC), '-t:' + target, prog + '.bas', '-o', xex.name]
+        cmd = [str(UPSTREAM_BASIC), '-t:' + target, prog + '.bas', '-o', xex.name]
     else:
         cmd = [str(EXBASIC), prog + '.bas', '-o', xex.name]
     p = subprocess.run(cmd, cwd=dest, capture_output=True, text=True)
@@ -162,7 +162,7 @@ def run_one(system, prog, worker):
     else:
         used = (last % 65536) - free - START
         size = xex.stat().st_size
-    res.update(check=check, frames=frames % 65536 if system in ('fastbasic', 'exbasic') else frames,
+    res.update(check=check, frames=frames % 65536 if system in ('upstream', 'exbasic') else frames,
                free=free, used=used, size=size)
     return res
 

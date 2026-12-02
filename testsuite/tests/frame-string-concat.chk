@@ -1,0 +1,4 @@
+Name: Recursive STRING concatenation uses frame temporaries
+Test: run
+Output:
+fedcba

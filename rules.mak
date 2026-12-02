@@ -1,6 +1,6 @@
 #
 #  exBASIC - BASIC compiler for the Atari 8-bit computers
-#  Based on FastBasic, Copyright (C) 2017-2025 Daniel Serpell
+#  Copyright (C) 2017-2025 Daniel Serpell
 #
 #  This program is free software; you can redistribute it and/or modify
 #  it under the terms of the GNU General Public License as published by
@@ -16,10 +16,25 @@
 #  with this program.  If not, see <http://www.gnu.org/licenses/>
 #
 
-# Main compilation rules
-all: $(ATR) $(COMPILER_COMMON) $(COMPILER_TARGET) $(COMPILER_MANIFESTS)
+# Main compilation rules.  The bootable sample disk is an optional legacy
+# artifact and must not block normal compiler builds.
+all: $(COMPILER_COMMON) $(COMPILER_TARGET) $(COMPILER_MANIFESTS)
 
-dist: $(ATR) $(ZIPFILE)
+.PHONY: dist dist-check dist-windows dist-linux dist-mac
+dist:
+	$(Q)$(PYTHON) scripts/remote_build.py
+
+dist-check:
+	$(Q)$(PYTHON) scripts/remote_build.py --check
+
+dist-windows:
+	$(Q)$(PYTHON) scripts/remote_build.py --target windows
+
+dist-linux:
+	$(Q)$(PYTHON) scripts/remote_build.py --target linux
+
+dist-mac:
+	$(Q)$(PYTHON) scripts/remote_build.py --target mac
 
 .PHONY: compiler
 compiler: $(COMPILER_COMMON) $(COMPILER_TARGET) $(COMPILER_MANIFESTS)
@@ -31,7 +46,7 @@ compiler: $(COMPILER_COMMON) $(COMPILER_TARGET) $(COMPILER_MANIFESTS)
 clean:
 	$(Q)rm -f $(OBJS) $(LSTS)
 	$(Q)rm -f $(FILES)
-	$(Q)rm -f $(ATR) $(ZIPFILE)
+	$(Q)rm -f $(ATR)
 	$(Q)rm -f $(XEXS) $(MAPS) $(LBLS)
 	$(Q)rm -f $(COMPILER_HOST)
 	$(Q)rm -f $(EXBASIC_TARGET_OBJ) $(EXBASIC_HOST_OBJ)
@@ -39,6 +54,7 @@ clean:
 	$(Q)rm -f $(SAMPLE_BAS:%.bas=build/gen/%.asm)
 	$(Q)rm -f $(TESTS_XEX) $(TESTS_ROM) $(TESTS_ASM) $(TESTS_OBJ)
 	$(Q)rm -f $(TESTS_ATB) $(TESTS_LBL) $(TESTS_STAMP)
+	$(Q)rm -f $(MODULE_TEST_FILES)
 	$(Q)rm -f $(PEEPHOLE_COVERAGE_FILES)
 	$(Q)rmdir $(PEEPHOLE_COVERAGE_DIR) 2>/dev/null || true
 	$(Q)rm -rf build/tests
@@ -61,12 +77,6 @@ $(ATR): $(DOS:%=$(DOSDIR)/%) $(FILES) | $(ATR_HOST) build
 	$(ECHO) "Creating ATR disk image"
 	$(Q)$(ATR_HOST) create --profile bwdos --boot $(firstword $(DOS)) $@ $^
 
-# Build compiler ZIP file.
-$(ZIPFILE): $(COMPILER_COMMON) $(COMPILER_TARGET) $(COMPILER_MANIFESTS) | build
-	$(CROSS)strip $(COMPILER_TARGET)
-	# Store only the paths relative to the compiler directory
-	(cd build/compiler ; zip -9v ../../$@ $(COMPILER_COMMON:build/compiler/%=%) $(COMPILER_TARGET:build/compiler/%=%) $(COMPILER_MANIFESTS:build/compiler/%=%) )
-
 # BAS sources transformed to ATASCII (replace $0A with $9B)
 build/disk/%.bas: samples/%.bas | build/disk
 	$(Q)LC_ALL=C tr '\n' '\233' < $< > $@
@@ -83,7 +93,7 @@ build/disk/%.com: build/bin/%.xex | build/disk
 	$(Q)cp $< $@
 
 # Host compiler build
-build/obj/cxx/%.o: src/compiler/%.cc | build/obj/cxx
+build/obj/cxx/%.o: src/compiler/%.cc version.mk | build/obj/cxx
 	$(ECHO) "Compile $<"
 	$(Q)$(CXX) $(HOST_CXXFLAGS) $(EXB_CXX) -c -o $@ $<
 
@@ -91,19 +101,19 @@ $(EXBASIC_HOST): $(EXBASIC_HOST_OBJ) | build/bin
 	$(ECHO) "Linking host compiler"
 	$(Q)$(CXX) $(HOST_CXXFLAGS) $(EXB_CXX) -o $@ $^
 
-$(CA65_HOST): $(CA65_SRC) | build/bin
+$(CA65_HOST): $(CA65_SRC) version.mk | build/bin
 	$(ECHO) "Compile CA65"
-	$(Q)$(CC) $(HOST_CFLAGS) $(CC65_CFLAGS) -o $@ $^
+	$(Q)$(CC) $(HOST_CFLAGS) $(CC65_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(LD65_HOST): $(LD65_SRC) | build/bin
+$(LD65_HOST): $(LD65_SRC) version.mk | build/bin
 	$(ECHO) "Compile LD65"
-	$(Q)$(CC) $(HOST_CFLAGS) $(CC65_CFLAGS) -o $@ $^
+	$(Q)$(CC) $(HOST_CFLAGS) $(CC65_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(AR65_HOST): $(AR65_SRC) | build/bin
+$(AR65_HOST): $(AR65_SRC) version.mk | build/bin
 	$(ECHO) "Compile AR65"
-	$(Q)$(CC) $(HOST_CFLAGS) $(CC65_CFLAGS) -o $@ $^
+	$(Q)$(CC) $(HOST_CFLAGS) $(CC65_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(ATR_HOST): $(MKATRGO_SRC) | build/bin
+$(ATR_HOST): $(MKATRGO_SRC) version.mk | build/bin
 	$(ECHO) "Compile ATR"
 	$(Q)cd $(MKATRGO_DIR) && CGO_ENABLED=0 $(GO) build $(GO_BUILD_FLAGS) \
 	    -ldflags "$(GO_LD_FLAGS)" -o ../../$@ ./cmd/atr
@@ -115,7 +125,7 @@ $(COMPILER_TARGET): build/compiler/%$(TGT_EXT): build/bin/%$(HOST_EXT) | build/c
 	$(Q)cp -f $< $@
 else
 # Cross-compilation: compile for target
-build/obj/cxx-tgt/%.o: src/compiler/%.cc | build/obj/cxx-tgt
+build/obj/cxx-tgt/%.o: src/compiler/%.cc version.mk | build/obj/cxx-tgt
 	$(ECHO) "Compile target $<"
 	$(Q)$(CROSS)$(CXX) $(TARGET_CXXFLAGS) $(EXB_CXX) -c -o $@ $<
 
@@ -123,19 +133,19 @@ $(EXBASIC_TARGET): $(EXBASIC_TARGET_OBJ) | build/compiler
 	$(ECHO) "Linking target compiler"
 	$(Q)$(CROSS)$(CXX) $(TARGET_CXXFLAGS) $(EXB_CXX) -o $@ $^
 
-$(CA65_TARGET): $(CA65_SRC) | build/compiler
+$(CA65_TARGET): $(CA65_SRC) version.mk | build/compiler
 	$(ECHO) "Compile target CA65"
-	$(Q)$(CROSS)$(CC) $(TARGET_CFLAGS) $(CC65_CFLAGS) -o $@ $^
+	$(Q)$(CROSS)$(CC) $(TARGET_CFLAGS) $(CC65_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(LD65_TARGET): $(LD65_SRC) | build/compiler
+$(LD65_TARGET): $(LD65_SRC) version.mk | build/compiler
 	$(ECHO) "Compile target LD65"
-	$(Q)$(CROSS)$(CC) $(TARGET_CFLAGS) $(CC65_CFLAGS) -o $@ $^
+	$(Q)$(CROSS)$(CC) $(TARGET_CFLAGS) $(CC65_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(AR65_TARGET): $(AR65_SRC) | build/compiler
+$(AR65_TARGET): $(AR65_SRC) version.mk | build/compiler
 	$(ECHO) "Compile target AR65"
-	$(Q)$(CROSS)$(CC) $(TARGET_CFLAGS) $(CC65_CFLAGS) -o $@ $^
+	$(Q)$(CROSS)$(CC) $(TARGET_CFLAGS) $(CC65_CFLAGS) -o $@ $(filter %.c,$^)
 
-$(ATR_TARGET): $(MKATRGO_SRC) | build/compiler
+$(ATR_TARGET): $(MKATRGO_SRC) version.mk | build/compiler
 	$(ECHO) "Compile target ATR"
 	$(Q)cd $(MKATRGO_DIR) && CGO_ENABLED=0 GOOS=$(TARGET_GOOS) \
 	    GOARCH=$(TARGET_GOARCH) $(GO) build $(GO_BUILD_FLAGS) \
@@ -195,7 +205,7 @@ build/compiler/syntax/%: src/syntax/% | build/compiler/syntax
 # Copy other files to compiler folder
 build/compiler/THIRD_PARTY_LICENSES.md: THIRD_PARTY_LICENSES.md | build/compiler
 	$(Q)$(SED) \
-	    -e 's|(compiler/LICENSE)|(licenses/FASTBASIC.txt)|g' \
+	    -e 's|(compiler/LICENSE)|(licenses/UPSTREAM_BASIC.txt)|g' \
 	    -e 's|(cc65/LICENSE)|(licenses/CC65.txt)|g' \
 	    -e 's|(third_party/mkatrgo/LICENSE)|(licenses/MKATRGO-GPL-2.0.txt)|g' \
 	    -e 's|(third_party/mkatrgo/NOTICE.md)|(licenses/MKATRGO-NOTICE.md)|g' \
@@ -207,7 +217,7 @@ build/compiler/THIRD_PARTY_LICENSES.md: THIRD_PARTY_LICENSES.md | build/compiler
 build/compiler/licenses/EXBASIC.txt: LICENSE | build/compiler/licenses
 	$(Q)cp -f $< $@
 
-build/compiler/licenses/FASTBASIC.txt: compiler/LICENSE | build/compiler/licenses
+build/compiler/licenses/UPSTREAM_BASIC.txt: compiler/LICENSE | build/compiler/licenses
 	$(Q)cp -f $< $@
 
 build/compiler/licenses/CC65.txt: cc65/LICENSE | build/compiler/licenses

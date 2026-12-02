@@ -1,0 +1,4 @@
+Name: LOCAL TEXT/BLOB directs users to function-owned DIM storage
+Test: compile-error
+Error: LOCAL text needs owned capacity; use DIM name AS TEXT(n) inside the FUNC or a BYREF/CONST parameter
+Error-pos: 2:22

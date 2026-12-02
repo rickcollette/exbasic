@@ -1,5 +1,5 @@
 /*
- * FastBasic - Fast basic interpreter for the Atari 8-bit computers
+ * exBASIC - BASIC compiler for the Atari 8-bit computers
  * Copyright (C) 2017-2025 Daniel Serpell
  *
  * This program is free software; you can redistribute it and/or modify
@@ -75,8 +75,6 @@ static std::vector<peep_rule> make_peephole_rules()
                        "TOK_GET TOK_VAR_STORE $v"},
         {"TOK_VAR_ADDR %v:v TOK_SADDR TOK_GETKEY TOK_DPOKE",
                        "TOK_GETKEY TOK_VAR_STORE $v"},
-        {"TOK_VAR_ADDR %v:v TOK_SADDR TOK_INPUT_STR TOK_VAL TOK_DPOKE",
-                       "TOK_INPUT_STR TOK_VAL TOK_VAR_STORE $v"},
         {"TOK_NUM %w:x TOK_PUT",
             [](const peep_match &m, peep_builder &b) {
                 b.write("TOK_BYTE_PUT %b", m.word("x"));
@@ -198,8 +196,6 @@ static std::vector<peep_rule> make_peephole_rules()
                        [](const peep_match &m) { return m.varn("x") == m.varn("y"); }},
         // The accumulator already holds the variable: VAR_STORE (and
         // VAR_STORE_0) preserve AX.  Note that PUSH does *not* preserve A.
-        // Push and pop restores AX ("RETURN X" produces this)
-        {"TOK_PUSH TOK_POP", ""},
         {"TOK_VAR_STORE %v:x TOK_VAR_LOAD %v:y",
                        "TOK_VAR_STORE $x",
                        [](const peep_match &m) { return m.varn("x") == m.varn("y"); }},
@@ -225,37 +221,14 @@ static std::vector<peep_rule> make_peephole_rules()
         {"TOK_L_NOT TOK_L_NOT", "TOK_COMP_0"},
         {"TOK_EQ TOK_L_NOT", "TOK_NEQ"},
         {"TOK_NEQ TOK_L_NOT", "TOK_EQ"},
-        {"TOK_CALL %l:target TOK_RET", "TOK_JUMP $target"},
         {"TOK_L_NOT TOK_CJUMP", "TOK_CNJUMP"},
-        // De Morgan: NOT A AND B  ->  NOT (A OR NOT B).
-        // The RHS must be a plain variable comparison: this guarantees the
-        // PUSH after L_NOT is the AND left-operand push, not, for example, a
-        // call-argument or arithmetic push inside the left expression.
-        {"TOK_L_NOT TOK_PUSH TOK_VAR_LOAD %v:r1 TOK_PUSH TOK_VAR_LOAD %v:r2 "
-         "TOK_EQ TOK_L_AND TOK_CJUMP %l:target",
-            "TOK_PUSH TOK_VAR_LOAD $r1 TOK_PUSH TOK_VAR_LOAD $r2 "
-            "TOK_NEQ TOK_L_OR TOK_CNJUMP $target"},
-        {"TOK_L_NOT TOK_PUSH TOK_VAR_LOAD %v:r1 TOK_PUSH TOK_VAR_LOAD %v:r2 "
-         "TOK_NEQ TOK_L_AND TOK_CJUMP %l:target",
-            "TOK_PUSH TOK_VAR_LOAD $r1 TOK_PUSH TOK_VAR_LOAD $r2 "
-            "TOK_EQ TOK_L_OR TOK_CNJUMP $target"},
         {"TOK_CJUMP %l:from TOK_JUMP %l:to %L:end",
                        "TOK_CNJUMP $to $end",
                        [](const peep_match &m) {
                            return m.text("from") == m.text("end");
                        }},
-        {"TOK_CJUMP %l:from TOK_RET %L:end",
-                       "TOK_CNRET $end",
-                       [](const peep_match &m) {
-                           return m.text("from") == m.text("end");
-                       }},
         {"TOK_CNJUMP %l:from TOK_JUMP %l:to %L:end",
                        "TOK_CJUMP $to $end",
-                       [](const peep_match &m) {
-                           return m.text("from") == m.text("end");
-                       }},
-        {"TOK_CNJUMP %l:from TOK_RET %L:end",
-                       "TOK_CRET $end",
                        [](const peep_match &m) {
                            return m.text("from") == m.text("end");
                        }},
@@ -326,8 +299,6 @@ static std::vector<peep_rule> make_peephole_rules()
             }},
         // Boolean results already normalized by COMP_0 need no second test.
         {"TOK_NEQ TOK_COMP_0", "TOK_NEQ"},
-        {"TOK_L_AND TOK_COMP_0", "TOK_L_AND"},
-        {"TOK_L_OR TOK_COMP_0", "TOK_L_OR"},
         {"TOK_L_NOT TOK_COMP_0", "TOK_L_NOT"},
         {"TOK_COMP_0 TOK_COMP_0", "TOK_COMP_0"},
         {"TOK_EQ TOK_COMP_0", "TOK_EQ"},
@@ -461,9 +432,6 @@ static std::vector<peep_rule> make_fold_push_rules()
         {"TOK_PUSH TOK_VAR_LOAD", "TOK_PUSH_VAR_LOAD"},
         // Fuse a byte constant compared with EQ into a single token.
         {"TOK_PUSH_BYTE %b:x TOK_EQ", "TOK_EQ_BYTE $x"},
-        // NEQ+CRET returns when equal, so use EQ_BYTE+CNRET instead.
-        {"TOK_PUSH_BYTE %b:x TOK_NEQ TOK_CRET",
-                       "TOK_EQ_BYTE $x TOK_CNRET"},
     };
 }
 
@@ -626,6 +594,7 @@ class peephole
   private:
     bool changed;
     std::vector<codew> &code;
+    const std::set<std::string> &entry_labels;
     peep_rules rules;
     peep_rules expand_push_rules;
     peep_rules expand_rules;
@@ -787,6 +756,7 @@ class peephole
     {
         // Go through code accumulating all label expressions
         std::set<std::string> labels;
+        labels.insert(entry_labels.begin(), entry_labels.end());
         for(auto &c : code)
         {
             if(c.is_sword())
@@ -948,8 +918,9 @@ class peephole
     }
 
   public:
-    peephole(std::vector<codew> &code, bool extended)
-        : code(code), rules("main", make_peephole_rules()),
+    peephole(std::vector<codew> &code, bool extended,
+             const std::set<std::string> &entry_labels)
+        : code(code), entry_labels(entry_labels), rules("main", make_peephole_rules()),
           expand_push_rules("expand-push", make_expand_push_rules()),
           expand_rules("expand-number", make_expand_number_rules()),
           shorten_rules("shorten-number", make_shorten_number_rules()),
@@ -987,7 +958,8 @@ class peephole
     }
 };
 
-void do_peephole(std::vector<codew> &code, bool extended)
+void do_peephole(std::vector<codew> &code, bool extended,
+                 const std::set<std::string> &entry_labels)
 {
-    peephole pp(code, extended);
+    peephole pp(code, extended, entry_labels);
 }

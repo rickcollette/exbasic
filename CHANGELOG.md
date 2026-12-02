@@ -2,7 +2,19 @@
 
 All notable changes to exBASIC are documented here.
 
-## [Unreleased]
+## [1.2.1] - 2026-12-02
+
+- Adds target-aware optimizer candidates, inclusive `MEMTOP`, configurable top
+  reservations and RUN workspaces, linked-region scoring, and consolidated
+  overflow diagnostics.
+- Adds bounded `STRING`, `TEXT`, `BLOB`, reusable string temporaries, true
+  per-call frames, caller-owned results, and `BYREF`/`CONST` data parameters.
+- Adds declared `LEGACY`/`FASTCALL` native functions, direct CIO result/count
+  values, `UWORD` and `LONG` scalars/arrays/functions/COMMON values, and native
+  lowering for wide arithmetic.
+- Adds versioned linked debug data, memory reports, and separately built BASIC
+  module interfaces with qualified imports and compatibility checks.
+- Updates complete applications and adds focused samples for each new feature.
 
 ## [1.0.0] - 2026-11-20
 
@@ -12,4 +24,4 @@ All notable changes to exBASIC are documented here.
   utility, target definitions, syntax files, manuals, and license notices.
 - Adds functions, recursion, local variables, multiple return values, native
   integer-code generation, string concatenation, and cartridge output to the
-  FastBasic-derived compiler.
+  inherited compiler codebase.

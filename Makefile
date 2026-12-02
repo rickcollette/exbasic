@@ -1,6 +1,6 @@
 #
 #  exBASIC - BASIC compiler for the Atari 8-bit computers
-#  Based on FastBasic, Copyright (C) 2017-2025 Daniel Serpell
+#  Copyright (C) 2017-2025 Daniel Serpell
 #
 #  This program is free software; you can redistribute it and/or modify
 #  it under the terms of the GNU General Public License as published by
@@ -16,8 +16,79 @@
 #  with this program.  If not, see <http://www.gnu.org/licenses/>
 #
 
-# Main rule:
+# Native Windows GNU Make does not inherit the Unix tools supplied by Git for
+# Windows when it is launched from PowerShell.  Use them automatically when
+# Make has not already been given a shell (for example by MSYS2).
+ifeq ($(OS),Windows_NT)
+ifeq ($(origin SHELL),default)
+GIT_FOR_WINDOWS ?= C:/Progra~1/Git
+ifneq ($(wildcard $(GIT_FOR_WINDOWS)/bin/sh.exe),)
+SHELL := $(GIT_FOR_WINDOWS)/bin/sh.exe
+export PATH := $(GIT_FOR_WINDOWS)/bin;$(GIT_FOR_WINDOWS)/usr/bin;$(PATH)
+endif
+endif
+endif
+
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+else
+PYTHON ?= python3
+endif
+
+# Main rule.  Keep the default explicit so adding an informational target above
+# the build rules can never change what a plain "make" does.
+.DEFAULT_GOAL := all
+
+.PHONY: target
 target: all
+
+# Show the supported entry points without relying on an external output tool.
+# GNU Make expands this text only when it runs the help recipe.
+define HELP_TEXT
+Usage: make [target] [VARIABLE=value ...]
+
+Build targets:
+  make                    Build the compiler distribution
+  make all                Same as make
+  make compiler           Build the compiler, tools, libraries, and documentation
+  make dist               Build Windows, Linux, and macOS packages in DIST
+  make dist-check         Validate all release-builder configuration
+  make dist-windows       Build the Windows AMD64 package
+  make dist-linux         Build the package for the configured Linux builder
+  make dist-mac           Build Intel and Apple Silicon macOS packages
+
+Verification targets:
+  make test               Run compiler, runtime, module, and documentation tests
+  make altirra-test       Run tests, samples, features, and manual examples in Altirra
+  make peephole-coverage  Verify every peephole optimizer rule is exercised
+  make profile            Profile the non-interactive sample programs
+  make bench              Run Altirra benchmarks (requires Altirra and ROMs)
+
+EOS targets:
+  make eos                Build the vendored EOS cartridge (requires MADS)
+  make eostest            Run EOS integration tests (requires MADS and Altirra)
+
+Maintenance targets:
+  make clean              Remove normal generated files
+  make distclean          Remove the complete build directory
+  make version-patch      Increment Z for a build, patch, or fix
+  make version-feature    Increment Y for a feature and reset Z
+  make version-major MAJOR=X
+                          Set X from MAJOR and reset Y and Z
+  make help               Show this information; do not build anything
+
+Useful overrides:
+  ALTIRRA_EXE=path        Altirra executable (defaults to D:\ALTIRRA\Altirra64.exe)
+  GIT_FOR_WINDOWS=path    Git installation used by native Windows Make
+  PYTHON=command          Python 3 interpreter used by build utilities
+  Q=                      Show commands normally hidden by the build
+  CROSS=prefix            Cross-compiler tool prefix
+endef
+
+.PHONY: help
+help:
+	$(info $(HELP_TEXT))
+	@cd .
 
 # Set "CROSS" to the compiler prefix to build the compiler for another
 # system (ie, Windows from Linux); the host tools are always built too.
@@ -65,7 +136,8 @@ TARGET_CFLAGS=-Wall $(TARGET_OPTFLAGS)
 
 # By default use quiet build
 Q=@
-ECHO=@printf "\e[0;32m%s\e[0m\n"
+# Use the shell built-in so native Windows builds do not require printf.exe.
+ECHO=@echo
 
 # Detect target Windows OS and set target file extensions:
 ifneq ($(findstring _WIN32,$(shell echo '_WIN32' | $(CROSS)$(CXX) -E -)),)
@@ -88,11 +160,20 @@ endif
 # Get version string
 include version.mk
 
+.PHONY: version-patch version-feature version-major
+version-patch:
+	$(Q)$(PYTHON) scripts/bump_version.py patch
+
+version-feature:
+	$(Q)$(PYTHON) scripts/bump_version.py feature
+
+version-major:
+	$(Q)$(PYTHON) scripts/bump_version.py major --major "$(MAJOR)"
+
 # Do not delete intermediate files
 .SECONDARY:
 
 ATR=build/exbasic.atr
-ZIPFILE=build/exbasic.zip
 EOS_DIR=third_party/exoperatingsystem
 EOS_CAR=$(EOS_DIR)/build/EOS.car
 
@@ -164,6 +245,7 @@ BASE_AS_SRC=\
     src/interp/clearmem.asm\
     src/interp/absneg.asm\
     src/interp/addsub.asm\
+    src/interp/long.asm\
     src/interp/asc.asm\
     src/interp/bitand.asm\
     src/interp/bitexor.asm\
@@ -184,6 +266,7 @@ BASE_AS_SRC=\
     src/interp/eqbyte.asm\
     src/interp/for.asm\
     src/interp/for_exit.asm\
+    src/interp/frameaddr.asm\
     src/interp/inc.asm\
     src/interp/jump.asm\
     src/interp/land.asm\
@@ -221,6 +304,7 @@ BASE_AS_SRC=\
     src/interp/strtmp.asm\
     src/interp/ushl.asm\
     src/interp/usr.asm\
+    src/interp/uword.asm\
     src/interp/varadd.asm\
     src/interp/varaddr.asm\
     src/interp/varstore.asm\
@@ -317,11 +401,12 @@ COMPILER_COMMON=\
 	 $(LIB_ROM)\
 	 build/compiler/exbasic.cfg\
 	 build/compiler/exbasic-cart.cfg\
+	 build/compiler/exdbg.schema.json\
 	 build/compiler/USAGE.md\
 	 build/compiler/LICENSE\
 	 build/compiler/THIRD_PARTY_LICENSES.md\
 	 build/compiler/licenses/EXBASIC.txt\
-	 build/compiler/licenses/FASTBASIC.txt\
+	 build/compiler/licenses/UPSTREAM_BASIC.txt\
 	 build/compiler/licenses/CC65.txt\
 	 build/compiler/licenses/MKATRGO-GPL-2.0.txt\
 	 build/compiler/licenses/MKATRGO-NOTICE.md\
@@ -602,6 +687,7 @@ BUILD_FOLDERS=\
  build/obj/tests\
  build/obj\
  build/tests\
+ build/modules\
  build\
 
 include tests.mak

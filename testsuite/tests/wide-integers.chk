@@ -1,0 +1,18 @@
+Name: UWORD and LONG arithmetic, promotion, comparison, conversion, and wraparound
+Test: run
+Output:
+2147483647
+-2147483648
+-33333
+-1
+-1794967296
+1
+1
+65535
+0
+32767
+1
+1
+65534
+-2
+65535

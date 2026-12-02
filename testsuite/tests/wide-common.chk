@@ -1,0 +1,7 @@
+Name: RUN and COMMON preserve UWORD and LONG values
+Test: run
+Program: run/widecmn2.bas
+Output:
+FIRST
+65535
+-2000000000

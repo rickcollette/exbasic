@@ -52,6 +52,7 @@ Starts the definition of a function.
 
 ```
 FUNC Name[$|%]( [param[$|%], ...] ) [result[$|%], ...]
+FUNC Name( [param AS type, ...] ) AS type
   statements
 ENDFUNC
 ```
@@ -65,6 +66,11 @@ ENDFUNC
   parameters: `FUNC Beep()`.
 - _result_ are optional names for the results, see
   [Named results](#named-results).
+- `AS WORD`, `AS UWORD`, `AS LONG`, `AS STRING`, and `AS FLOAT` declare
+  scalar types explicitly. A function declared with an `AS` result is
+  called without a suffix, including a function returning `STRING`.
+  `TEXT` and `BLOB` can be `BYREF` or `CONST` parameters, but are not
+  copied by value and cannot be function result types.
 
 A function is one of three kinds, decided by its header and its `RETURN`
 statements:
@@ -99,15 +105,15 @@ ENDFUNC
 When execution reaches `ENDFUNC`, the function returns to the caller.  A
 function with named results returns their current values.  A one-value
 function that reaches `ENDFUNC` without executing a `RETURN` with a value
-returns an undefined value (in practice, the value of the previous call),
-so make sure every path ends in a `RETURN`.
+has an undefined result, so make sure every path ends in a `RETURN`.
 
 ## Parameters
 
 Parameters are private variables of the function that receive the values
 of the arguments of each call:
 
-- Integer parameters (`X`) receive integer values.
+- Numeric parameters receive values of their declared `WORD`, `UWORD`,
+  `LONG`, or floating-point type.
 - String parameters (`Name$`) receive a copy of the string.
 - Floating point parameters (`Size%`) receive floating point values.
   An integer argument is converted to floating point automatically.
@@ -116,6 +122,32 @@ Arguments are passed by value: assigning a parameter inside the function
 does not change the variable used in the call.  A parameter with the same
 name as a global variable is a different variable, so the global is not
 changed either.
+
+Parameters may also use explicit types and string passing modifiers:
+
+```basic
+FUNC Append(BYREF Destination AS STRING, CONST Suffix AS STRING)
+  Destination =+ Suffix
+ENDFUNC
+```
+
+- `BYREF S AS STRING` requires a mutable string variable or string-array
+  element. Assigning `S` changes the caller's string and uses the caller's
+  actual declared capacity.
+- `CONST S AS STRING` accepts a variable, literal or temporary string
+  expression as a read-only pointer/length view without copying its text, but
+  the function cannot assign to `S` or use it as another mutable reference.
+- An unmodified `S AS STRING` remains a by-value parameter, like `S$`.
+- `BYREF B AS BLOB` and `CONST B AS BLOB` pass a descriptor for the caller's
+  binary data. The mutable form permits byte writes and `BGET`; the constant
+  form permits `LEN`, byte reads, `ADR`, and `BPUT` but rejects mutation.
+  BLOB parameters must use one of these modifiers because BLOBs are not
+  implicitly copied.
+- `BYREF T AS TEXT` and `CONST T AS TEXT` likewise pass a mutable or read-only
+  large-text view with its caller-owned capacity.
+
+`BYREF` and `CONST` apply to `STRING`, `TEXT`, and `BLOB`; numeric parameters
+remain by value.
 
 ```basic
 ' Parameters are copies of the arguments
@@ -146,6 +178,16 @@ The number and the types of the arguments are checked when the program is
 compiled.  A floating point argument for an integer parameter is an error:
 use `INT()` to convert it (see
 [chapter 9](09-floating-point.md#conversions)).
+
+The same explicit declaration syntax is accepted for local variables:
+
+```basic
+FUNC Twice(Value AS WORD) AS WORD
+  LOCAL Result AS WORD
+  Result = Value * 2
+  RETURN Result
+ENDFUNC
+```
 
 ## Results
 
@@ -311,6 +353,7 @@ Declares private variables of a function.
 
 ```
 LOCAL var[$|%] [, var[$|%] ...]
+LOCAL name AS WORD|UWORD|LONG|STRING|FLOAT [, ...]
 ```
 (no abbreviation)
 
@@ -349,17 +392,33 @@ GLOBAL COUNT=7
 A `LOCAL` inside a loop sets its variables to zero again at each
 iteration.
 
+Owned bounded buffers use `DIM` inside the function, because their capacity
+is part of the declaration:
+
+```basic
+FUNC ReadName() AS STRING
+  DIM Scratch AS STRING(40)
+  Scratch = "PLAYER"
+  RETURN Scratch
+ENDFUNC
+```
+
+`LOCAL T AS TEXT` and `LOCAL B AS BLOB` are rejected because no capacity is
+present. Use `DIM T AS TEXT(n)` or `DIM B AS BLOB(n)` inside the function,
+or receive caller-owned storage through `BYREF`/`CONST`.
+
 ## Scope of variables
 
 The scope of a variable is the part of the program where its name refers
 to it.
 
-- **Private variables**: the parameters, the named results and the
-  `LOCAL` variables of a function.  Each function has its own; they can't
+- **Private variables**: the parameters, named results, `LOCAL` variables,
+  and typed `DIM` buffers of a function. Each function has its own; they can't
   be seen from the main code or from other functions, and they don't
   conflict with globals or with private variables of other functions that
-  have the same name.  They keep their value between calls, but don't rely
-  on that: `LOCAL` and named results are cleared on each call.
+  have the same name. Each active call has its own frame, so nested and
+  recursive calls do not overwrite one another. `LOCAL` and named results
+  are cleared for each call.
 - **Global variables**: all the other variables, in the main code and
   inside functions.  A variable assigned for the first time inside a
   function is global.
@@ -393,18 +452,16 @@ Output:
 ADA: 35
 ```
 
-Arrays and `DATA` arrays are always global, also when they are created
-inside a function.
+Legacy dynamic arrays and `DATA` arrays are global. A typed scalar or bounded
+buffer declared by `DIM name AS type` inside a function is frame-local.
 
 ## Recursion
 
 A function is recursive when it calls itself, directly or through other
-functions.  The compiler finds the recursive functions from the calls in
-the program.  On each call of a recursive function, the current values of
-its private variables (parameters, named results and `LOCAL` variables)
-are saved, and they are restored when the call returns, so each active
-call has its own values.  Functions that are not recursive don't pay this
-cost.
+functions. Every function call has a frame containing its private state:
+parameters, named results, `LOCAL` variables and hidden temporaries. The
+frame is restored when the call returns, so nested and recursive calls have
+independent values.
 
 ```basic
 ' Recursive functions
@@ -433,20 +490,20 @@ Output:
 610
 ```
 
-Recursion has limits.  The interpreter checks all of them: when one is
-full, the program stops with error 10 (`ERROR- 10`) instead of
-giving wrong results.
+Recursion has limits. The interpreter checks them instead of allowing one
+memory area to overwrite another.
 
 | Resource | Size | Used by |
 |----------|------|---------|
-| Frame stack | 512 bytes | saved private variables, on every call of a recursive function: 2 bytes for each integer, 6 for each floating point variable, and the length of the text plus 1 for each string |
+| Frame area | grows down from the effective memory ceiling | private state on every call: 2 bytes for each integer/reference, 6 for each floating point value, and length plus 1 for each by-value string |
 | Return stack (6502 CPU stack) | 256 bytes, shared with the system | each active call of any function; calls nest up to about 95 levels |
 | Value stack | 63 values | values waiting in an expression while a call runs, 3 values per active `FOR` loop, arguments |
 | Floating point stack | 16 values | floating point values waiting in an expression while a call runs |
 
-For example, a recursive function with 10 integer private variables uses
-20 bytes of the frame stack per call, so it can be nested at most 25
-levels.
+The frame area and the array/string heap share available RAM. Frames grow
+down while the heap grows up. If they meet, execution stops with genuine
+error 2. `-memory-report` and `.exdbg.json` report each routine's worst-case
+frame size and a recursion-capacity estimate.
 
 The order of an expression matters for the value stacks.  In
 `RETURN 1 + Depth(N - 1)` the 1 waits on the value stack during the call,
@@ -532,7 +589,6 @@ also show the column.
 | `LOCAL can only be used inside a FUNC` | `LOCAL` in the main code. |
 | `'A' is already a local variable` | A `LOCAL` name already declared in the function. |
 | `ENDFUNC without FUNC` | `ENDFUNC` in the main code. |
-| `too many local variables in FUNC 'F'` | A recursive function with more than 255 private variables. |
 
 ## Design tips
 
@@ -544,10 +600,9 @@ also show the column.
 - Declare the work variables of a function with `LOCAL`, so they don't
   change globals by accident.
 - Use named results to return several values instead of setting globals.
-- Every parameter, named result and `LOCAL` variable takes a slot in the
-  program's variable table, like a global variable.  The table holds about
-  256 integer or string variables (a floating point variable takes 3
-  slots), see [chapter 4](04-variables-and-data.md).
+- Parameters, named results and `LOCAL` variables contribute to the
+  routine's frame size. There is no 255-local or 512-byte variable-table
+  limit; the linker and runtime diagnose actual target-memory exhaustion.
 - Prefer loops to deep recursion on the Atari: keep recursion depth well
   below 95 calls.
 - Calling a function costs some time.  In the innermost loops of a

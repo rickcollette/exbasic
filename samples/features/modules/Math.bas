@@ -1,0 +1,19 @@
+MODULE Math
+
+PUBLIC DIM Calls AS WORD
+DIM Bias AS WORD
+
+PUBLIC FUNC Initialize(NewBias AS WORD)
+  Bias = NewBias
+ENDFUNC
+
+PUBLIC FUNC Add(Value AS WORD) AS WORD
+  INC Calls
+  RETURN Value + Bias
+ENDFUNC
+
+FUNC PrivateCalibration() AS WORD
+  RETURN 3
+ENDFUNC
+
+ENDMODULE

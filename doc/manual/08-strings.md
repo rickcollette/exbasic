@@ -1,11 +1,34 @@
 # 8. Strings
 
-A string is a sequence of up to 255 characters.  This chapter describes
-string constants, string variables and arrays, assignment and appending,
+A `STRING` is a sequence of up to 255 characters; declared `TEXT` can be
+larger. This chapter describes string constants, variables and arrays,
+bounded strings and text, assignment and appending,
 joining strings with `+`, taking parts of a string with `[ ]` or with
 `LEFT$`, `RIGHT$` and `MID$`, searching with `INSTR`, changing the case
 and removing spaces, comparing strings, the other string functions, and
 how much memory strings use.
+
+For text whose declared capacity must exceed 255 bytes, use `TEXT(n)`. TEXT
+has a 16-bit length and supports printing, comparison, concatenation and
+slicing:
+
+```basic
+DIM Page AS TEXT(4096)
+DIM Heading AS TEXT(80)
+Page = "TITLE"$9B
+Heading = Page[0, 5]
+PRINT Page
+```
+
+A STRING value widens to TEXT automatically. Narrowing is explicit so that a
+possible truncation is visible in source:
+
+```basic
+Line$ = TOSTRING(Page)
+```
+
+`BYREF` and `CONST` TEXT parameters pass the caller's descriptor and preserve
+its actual capacity. TEXT and BLOB are distinct and never convert implicitly.
 
 Characters are ATASCII codes from 0 to 255 (ATASCII is the Atari version
 of ASCII; see [chapter 10](10-console-io.md)).  Any code, including the end
@@ -69,9 +92,9 @@ The name of a string variable ends with `$`: `Name$`, `Line1$`,
 - A string variable that was never assigned is empty.
 - The `$` is part of the name: `Count` and `Count$` are two different
   variables.
-- Each string variable takes 2 bytes in the variable table.  The first
-  assignment also reserves 256 bytes of memory for its text (one length
-  byte and 255 characters); the memory is kept until the program ends or
+- Each legacy global string variable takes a 2-byte relocatable descriptor. The first
+  assignment also reserves 257 bytes for its capacity, length, and up to
+  255 characters; the memory is kept until the program ends or
   executes `CLR`.
 
 ### Assignment
@@ -156,11 +179,12 @@ COMPARE OK
 ```
 
 **Hidden strings.** The result of a `+` expression is built in a hidden
-string variable.  Each `+` expression in a statement uses its own hidden
-string (so `IF A$ + B$ = C$ + D$` works), and the hidden strings are
-reused by the next statements.  The main code and each function have their
-own hidden strings.  Each hidden string uses a variable slot and 256 bytes
-of memory, reserved the first time it is used.
+temporary. Each simultaneously live chain in a statement has separate
+storage (so `IF A$ + B$ = C$ + D$` works), and later statements reuse it.
+Function temporaries belong to the active call's frame, so recursion cannot
+overwrite an outer call's expression. Unknown legacy expressions reserve a
+255-character temporary. The memory report and `.exdbg.json` show each
+routine's temporary pool.
 
 **Appending in place.** When a variable is extended with itself at the
 start, as in `Text$ = Text$ + A$ + B$`, the compiler appends in place,
@@ -207,7 +231,7 @@ Output:
 WORLD
 HELLO
 WORLD
-LO 
+LO
 CD
 234
 <HE
@@ -300,7 +324,8 @@ LEN(string)
 ```
 Abbreviation: `L.`
 
-Returns the number of characters, from 0 to 255.
+Returns the current number of characters or bytes. For `STRING` the result
+is 0 to 255; `TEXT` and `BLOB` use their 16-bit current length.
 
 ```basic
 Name$ = "ATARI"
@@ -705,16 +730,19 @@ Output:
 ```
 
 `DIM Names$(3)` creates 4 elements, numbered 0 to 3, all empty.  Each
-element uses 2 bytes, plus 256 bytes when it is assigned for the first
+element uses 2 bytes, plus 257 bytes when it is assigned for the first
 time.  Elements can be used anywhere a string variable can: in
 assignments, `=+`, slices, comparisons and function arguments.  See
 [chapter 4](04-variables-and-data.md) for `DIM`.
 
 ## Strings in functions
 
-Functions can take string parameters (`FUNC Show(Text$)`), return a
-string (`FUNC Upper$(Text$)`) and have string results and `LOCAL`
-strings.  A string argument is copied into the parameter.  See
+Functions can take string parameters (`FUNC Show(Text$)` or
+`FUNC Show(Text AS STRING)`), return a string (`FUNC Upper$(Text$)` or
+`FUNC Upper(Text AS STRING) AS STRING`) and have string results and `LOCAL`
+strings. An unmodified string argument is copied into the parameter;
+`BYREF` aliases mutable caller storage and `CONST` makes a parameter
+read-only while accepting literals and expressions. See
 [chapter 7](07-functions.md), and the notes on strings in
 [recursive functions](07-functions.md#recursion).
 
@@ -722,17 +750,19 @@ strings.  A string argument is copied into the parameter.  See
 
 | Item | Limit or size |
 |------|---------------|
-| Length of a string | 0 to 255 characters |
+| Length of a legacy or bounded `STRING` | 0 to its capacity (at most 255) |
+| Length of `TEXT` or `BLOB` | 0 to its declared capacity (at most 65533) |
 | String constant | up to 255 characters |
-| String variable | 2 bytes, plus 256 bytes from the first assignment |
-| String array of N elements | 2 × (N + 1) bytes, plus 256 bytes for each assigned element |
-| Hidden string of `+` | 1 variable slot and 256 bytes, one per `+` expression in a statement, in the main code and in each function |
+| String variable | 2 bytes, plus 257 bytes from the first assignment |
+| String array of N elements | 2 × (N + 1) bytes, plus 257 bytes for each assigned element |
+| Hidden string of `+` | reusable routine temporary; legacy unknown capacity reserves 255 characters |
 | Result of a slice, `STR$` | temporary, in the buffer at `$0580` |
 | Result of `CHR$` | temporary, 2-byte buffer |
 | Result of `LEFT$`, `RIGHT$`, `MID$`, `UCASE$`, `LCASE$`, `LTRIM$`, `RTRIM$` | a hidden string, like `+` |
 
-The memory of strings is reserved from the free memory after the program,
-like arrays, and it is never freed except by `CLR` (see
+Legacy global strings and string-array elements allocate from the upward
+heap and are released by `CLR`. Declared bounded globals use fixed linked
+buffers; declared function buffers and temporaries live in the call frame (see
 [chapter 17](17-program-organization.md#clr)).  Use `FRE()` to see how
 much memory is left (see [chapter 16](16-memory-and-machine-code.md)).
 
