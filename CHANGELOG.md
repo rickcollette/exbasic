@@ -2,6 +2,15 @@
 
 All notable changes to exBASIC are documented here.
 
+## [1.2.5] - 2026-12-03
+
+- Fixed in source patch | High | Target fitting should include provable startup heap allocations |
+- Fixed in source patch | Medium | Constant propagation should specialize module configuration and `DIM` bounds |
+- Fixed in source patch | Medium | Memory reports need emitted/reachable status and per-routine size attribution |
+- Fixed in source patch | Medium | Optimizer scoring should expose and maximize usable runtime headroom |
+- Fixed in source patch | High | Legacy string parameters/temporaries can create 259-1,299 byte frames |
+- Fixed in source patch | Medium | Infer bounded string capacities through slices, assignments, and `CONST` calls |
+
 ## [1.2.4] - 2026-12-03
 
 - Implemented the startup-memory accounting fixes
