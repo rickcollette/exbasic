@@ -2,6 +2,10 @@
 
 All notable changes to exBASIC are documented here.
 
+## [1.2.4] - 2026-12-03
+
+- Implemented the startup-memory accounting fixes
+
 ## [1.2.3] - 2026-12-03
 
 - Prunes unreachable BASIC FUNC blocks and reports reachable/emitted routine
