@@ -2,6 +2,11 @@
 
 All notable changes to exBASIC are documented here.
 
+## [1.2.2] - 2026-12-02
+
+- Fixes discarded string-concatenation parses leaving an unreachable 259-byte
+  temporary in a function frame, notably in integer arithmetic around `LEN`.
+
 ## [1.2.1] - 2026-12-02
 
 - Adds target-aware optimizer candidates, inclusive `MEMTOP`, configurable top

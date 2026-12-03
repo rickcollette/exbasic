@@ -2,7 +2,7 @@
 
 Release tooling creates native Windows, Linux, Intel macOS, and Apple Silicon
 macOS compiler packages. It is dry-run-first: building does not publish, and
-publishing defaults to a GitHub draft release.
+publishing creates a normal GitHub release by default.
 
 ## Builder configuration
 
@@ -67,12 +67,13 @@ Update the version with the appropriate Make target, add a matching section to
 python scripts/publish_release.py
 ```
 
-After committing the release changes, create or update a draft GitHub release:
+After committing the release changes, create or update and publish the GitHub
+release:
 
 ```console
 python scripts/publish_release.py --execute
 ```
 
-Add `--publish-release` only when the draft has been reviewed and should become
-public. `--commit-all` is an explicit convenience for committing every current
-worktree change as the release commit.
+Add `--draft-release` only when the release should remain private for review.
+`--commit-all` is an explicit convenience for committing every current worktree
+change as the release commit.

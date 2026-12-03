@@ -2,7 +2,7 @@
 """Push the current source/tag and upload DIST artifacts to GitHub Releases.
 
 The default mode is a complete read-only preflight. Pass --execute to push.
-Releases are drafts unless --publish-release is also supplied.
+Executed releases are published unless --draft-release is supplied.
 """
 
 from __future__ import annotations
@@ -182,7 +182,7 @@ def publish_release(
     current_version: str,
     assets: list[Path],
     notes_file: Path,
-    publish: bool,
+    draft: bool,
 ) -> None:
     tag = f"v{current_version}"
     run("git", "push", "--set-upstream", remote, branch)
@@ -196,7 +196,7 @@ def publish_release(
             "--repo", repo,
             "--title", f"exBASIC {current_version}",
             "--notes-file", str(notes_file),
-            f"--draft={'false' if publish else 'true'}",
+            f"--draft={'true' if draft else 'false'}",
             f"--prerelease={'true' if prerelease else 'false'}",
         )
     else:
@@ -208,7 +208,7 @@ def publish_release(
             "--title", f"exBASIC {current_version}",
             "--notes-file", str(notes_file),
         ]
-        if not publish:
+        if draft:
             create.append("--draft")
         if prerelease:
             create.append("--prerelease")
@@ -222,8 +222,8 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--commit-all", action="store_true", help="stage and commit every current worktree change")
     parser.add_argument("--execute", action="store_true", help="perform git pushes and GitHub release changes")
     parser.add_argument(
-        "--publish-release", action="store_true",
-        help="publish immediately instead of creating/updating a draft (requires --execute)",
+        "--draft-release", action="store_true",
+        help="create or retain a draft instead of publishing (requires --execute)",
     )
     return parser.parse_args(argv)
 
@@ -231,8 +231,8 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
 def main(argv: Iterable[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        if args.publish_release and not args.execute:
-            raise PublishError("--publish-release requires --execute")
+        if args.draft_release and not args.execute:
+            raise PublishError("--draft-release requires --execute")
         current_version = version()
         notes = release_notes(current_version)
         assets = release_assets(current_version)
@@ -245,14 +245,14 @@ def main(argv: Iterable[str] | None = None) -> int:
 
         print(f"Preflight passed for {tag}: {len(assets)} assets, repository {repo}, branch {branch}.")
         if not args.execute:
-            print("Dry run only. Re-run with --execute to push and create/update the draft release.")
+            print("Dry run only. Re-run with --execute to push and publish the release.")
             return 0
 
         with tempfile.TemporaryDirectory(prefix="exbasic-release-notes-") as temporary:
             notes_path = Path(temporary) / "notes.md"
             notes_path.write_text(notes, encoding="utf-8", newline="\n")
-            publish_release(repo, args.remote, branch, current_version, assets, notes_path, args.publish_release)
-        state = "published" if args.publish_release else "draft"
+            publish_release(repo, args.remote, branch, current_version, assets, notes_path, args.draft_release)
+        state = "draft" if args.draft_release else "published"
         print(f"GitHub release {tag} is {state} and its assets are synchronized.")
         return 0
     except (PublishError, OSError) as exc:

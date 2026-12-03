@@ -80,6 +80,12 @@ class RemoteBuildTests(unittest.TestCase):
 
 
 class PublishReleaseTests(unittest.TestCase):
+    def test_release_is_published_by_default(self) -> None:
+        self.assertFalse(publish_release.parse_args([]).draft_release)
+
+    def test_draft_release_is_explicit(self) -> None:
+        self.assertTrue(publish_release.parse_args(["--draft-release"]).draft_release)
+
     def test_github_repository_is_inferred_from_https_and_ssh(self) -> None:
         self.assertEqual(publish_release.infer_repo("https://github.com/acme/widget.git"), "acme/widget")
         self.assertEqual(publish_release.infer_repo("git@github.com:acme/widget.git"), "acme/widget")

@@ -1800,6 +1800,36 @@ bool exb_E_RUN_CALL(parse &s)
 
 std::string exb_finalize(parse &s, std::vector<codew> &code)
 {
+    // Parsing a numeric expression can tentatively enter STR_EXPR.  For
+    // example, the '+' after LEN(S$) first looks like concatenation; parser
+    // backtracking removes the emitted TSTR bytecode, but semantic actions
+    // are not part of the saved parser position and have already registered
+    // the hidden string in the function frame.  Remove only concatenation
+    // temporaries which have no surviving variable operand.  Doing this here
+    // also covers a complete string alternative discarded by a later rule.
+    std::set<std::string> referenced_vars;
+    for(const auto &c : code)
+        if(c.is_varn())
+            referenced_vars.insert(c.get_varname());
+    for(auto &entry : s.funcs)
+    {
+        auto &locals = entry.second.locals;
+        for(auto local = locals.begin(); local != locals.end();)
+        {
+            auto name = local_display_name(*local);
+            bool concat_temp = name.size() > 1 && name.back() == 'T';
+            for(size_t i = 0; concat_temp && i + 1 < name.size(); i++)
+                concat_temp = std::isdigit((unsigned char)name[i]);
+            if(concat_temp && !referenced_vars.count(*local))
+            {
+                s.vars.erase(*local);
+                local = locals.erase(local);
+            }
+            else
+                ++local;
+        }
+    }
+
     // Assign true 16-bit frame offsets. Numeric values and reference
     // descriptors use their representation width. An owned legacy STRING
     // has a two-byte descriptor followed by capacity, length and 255 data

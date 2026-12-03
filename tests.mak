@@ -92,6 +92,7 @@ $(EXBPROF): $(EXBPROF_OBJS) | build/bin
 test: $(TESTS_STAMP) build/modules/use_math.stamp build/modules/module-validation.stamp \
       build/doc-tests.stamp $(RUNTEST)
 	$(Q)$(PYTHON) testsuite/version-tests.py
+	$(Q)$(PYTHON) testsuite/frame-tests.py $(abspath $(EXBASIC_HOST)) $(abspath build/compiler)
 	$(Q)$(PYTHON) scripts/test_release_scripts.py
 
 # Runs every executable test/sample and each complete manual example in the
