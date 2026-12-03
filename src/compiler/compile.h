@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -60,13 +61,19 @@ class compiler
             int offset = 0;
             int size = 0;
             int capacity = -1;
+            int source_line = 0;
         };
         std::string routine;
         int size = 0;
         int temporary_pool = 0;
+        uint64_t bytecode_bytes = 0;
+        uint64_t native_bytes_estimate = 0;
+        uint64_t literal_bytes = 0;
         bool reachable = true;
         bool emitted = true;
         std::vector<std::string> callers;
+        std::vector<std::string> runtime_helpers;
+        std::vector<std::string> exclusive_runtime_helpers;
         std::vector<member> members;
     };
     struct debug_fixed_buffer

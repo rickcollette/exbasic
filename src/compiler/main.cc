@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -428,11 +429,21 @@ static void write_debug_json(const std::string &name, const compiler &comp,
         out << "{\"routine\": \"" << json_escape(frame.routine) << "\", \"size\": "
             << frame.size << ", \"recursion_capacity_estimate\": "
             << (frame.size ? (memtop + 1 - reserve_top) / frame.size : 0)
+            << ", \"bytecode_bytes\": " << frame.bytecode_bytes
+            << ", \"native_bytes_estimate\": " << frame.native_bytes_estimate
+            << ", \"literal_bytes\": " << frame.literal_bytes
             << ", \"reachable\": " << (frame.reachable ? "true" : "false")
             << ", \"emitted\": " << (frame.emitted ? "true" : "false")
             << ", \"callers\": [";
         for(size_t c = 0; c < frame.callers.size(); c++)
             out << (c ? ", " : "") << "\"" << json_escape(frame.callers[c]) << "\"";
+        out << "], \"runtime_helpers\": [";
+        for(size_t h = 0; h < frame.runtime_helpers.size(); h++)
+            out << (h ? ", " : "") << "\"" << json_escape(frame.runtime_helpers[h]) << "\"";
+        out << "], \"exclusive_runtime_helpers\": [";
+        for(size_t h = 0; h < frame.exclusive_runtime_helpers.size(); h++)
+            out << (h ? ", " : "") << "\""
+                << json_escape(frame.exclusive_runtime_helpers[h]) << "\"";
         out << "]"
             << ", \"members\": [";
         for(size_t m = 0; m < frame.members.size(); m++)
@@ -445,6 +456,8 @@ static void write_debug_json(const std::string &name, const compiler &comp,
                 << ", \"size\": " << member.size;
             if(member.capacity >= 0)
                 out << ", \"capacity\": " << member.capacity;
+            if(member.source_line > 0)
+                out << ", \"source_line\": " << member.source_line;
             out << "}";
         }
         out << "]}";
@@ -593,14 +606,34 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
         auto available = memtop + 1 - reserve_top;
         out << "    " << frame.routine << ": " << frame.size << " bytes";
         out << " [" << (frame.reachable ? "reachable/emitted" : "discarded") << "]";
+        out << ", code " << frame.bytecode_bytes << " bytecode bytes + "
+            << frame.native_bytes_estimate << " estimated native bytes, "
+            << frame.literal_bytes << " literal bytes";
         if(frame.temporary_pool)
             out << " (temporary pool " << frame.temporary_pool << ")";
         if(frame.size)
             out << ", ceiling-only recursion estimate " << available / frame.size;
+        if(!frame.runtime_helpers.empty())
+        {
+            out << ", runtime helpers ";
+            for(size_t i = 0; i < frame.runtime_helpers.size(); i++)
+                out << (i ? ", " : "") << frame.runtime_helpers[i];
+        }
+        if(!frame.exclusive_runtime_helpers.empty())
+        {
+            out << ", retained only for this routine ";
+            for(size_t i = 0; i < frame.exclusive_runtime_helpers.size(); i++)
+                out << (i ? ", " : "") << frame.exclusive_runtime_helpers[i];
+        }
         out << "\n";
         for(const auto &member : frame.members)
+        {
             out << "      +" << member.offset << " " << member.name << " (" << member.type
-                << ", " << member.storage << "): " << member.size << " bytes\n";
+                << ", " << member.storage << "): " << member.size << " bytes";
+            if(member.source_line > 0)
+                out << " (string expression at source line " << member.source_line << ")";
+            out << "\n";
+        }
     }
 }
 
@@ -1169,6 +1202,7 @@ int main(int argc, char **argv)
         };
         std::vector<std::vector<long>> score(cands.size());
         std::vector<bool> linked(cands.size(), false);
+        std::vector<bool> startup_fits(cands.size(), false);
         std::vector<long> candidate_headroom(cands.size(), 0);
         std::vector<build_artifacts> artifacts(cands.size());
         int best = -1;
@@ -1202,8 +1236,9 @@ int main(int argc, char **argv)
                 auto startup = estimate_startup_memory(comp, score[i], resolved_memtop,
                                                        resolved_reserve_top);
                 candidate_headroom[i] = startup.post_startup_free;
+                startup_fits[i] = startup.post_startup_free >= 0;
             }
-            if(linked[i])
+            if(linked[i] && startup_fits[i])
             {
                 bool better = best < 0;
                 if(!better && optimize_policy == "speed")
@@ -1220,6 +1255,20 @@ int main(int argc, char **argv)
         }
         if(e != 1 && best < 0)
         {
+            bool linked_candidate = std::find(linked.begin(), linked.end(), true) != linked.end();
+            bool fitting_startup = std::find(startup_fits.begin(), startup_fits.end(), true) !=
+                                   startup_fits.end();
+            if(linked_candidate && !fitting_startup)
+            {
+                std::cerr << "Every linked optimizer candidate exceeds the provable startup "
+                             "memory requirement.\n";
+                for(size_t i = 0; i < cands.size(); i++)
+                    if(linked[i])
+                        std::cerr << "  candidate " << i << ": " << candidate_headroom[i]
+                                  << " bytes post-startup headroom\n";
+                cleanup_temporary_artifacts();
+                return show_error("provable startup memory exceeds the selected target");
+            }
             // Each candidate has already emitted its linker diagnostic.  Do
             // not rerun one merely to reproduce the same failure.
             e = 2;
@@ -1243,7 +1292,8 @@ int main(int argc, char **argv)
                         std::cerr << " " << used;
                     std::cerr << " headroom "
                               << (candidate_headroom[i] > 0 ? candidate_headroom[i] : 0)
-                              << " bytes";
+                              << " bytes"
+                              << (startup_fits[i] ? "" : " (startup requirements exceed target)");
                 }
                 std::cerr << (int(i) == best ? " (selected)\n" : "\n");
             }
@@ -1380,6 +1430,20 @@ int main(int argc, char **argv)
         selected.map = metrics_map_name;
         selected.label = metrics_label_name;
         final_score = candidate_score(selected);
+        auto startup = estimate_startup_memory(comp, final_score, resolved_memtop,
+                                               resolved_reserve_top);
+        if(startup.post_startup_free < 0)
+        {
+            auto effective = uint64_t(resolved_memtop) + 1 - resolved_reserve_top;
+            std::cerr << "Provable startup memory requirement exceeds the target by "
+                      << -startup.post_startup_free << " bytes (linked storage "
+                      << startup.linked_storage << " + startup heap "
+                      << startup.minimum_startup_heap << " > effective ceiling "
+                      << effective << ").\n";
+            std::remove(exe_name.c_str());
+            cleanup_temporary_artifacts();
+            return show_error("provable startup memory exceeds the selected target");
+        }
     }
     try
     {

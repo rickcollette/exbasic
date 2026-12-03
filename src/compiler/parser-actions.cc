@@ -495,7 +495,7 @@ static void record_startup_array(parse &s, VarType type, int element_size,
     if(existing != s.startup_arrays.end())
         return;
     s.startup_arrays.push_back(
-        {name, get_vt_name(type), line,
+        {name, get_vt_name(type), line, unsigned(element_size),
          known ? unsigned(elements) : 0,
          known ? unsigned(elements * element_size) : 0, known});
 }

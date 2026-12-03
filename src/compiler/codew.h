@@ -201,6 +201,30 @@ class codew
     bool is_label() const { return type == label; }
     bool is_string() const { return type == string; }
     bool is_asm() const { return type == asmtext; }
+    size_t encoded_size() const
+    {
+        switch(type)
+        {
+        case tok:
+        case byte:
+        case byte_str:
+            return 1;
+        case word:
+        case word_str:
+        case varn:
+            return 2;
+        case dword:
+            return 4;
+        case fp:
+            return 6;
+        case string:
+            return str.size() + 1;
+        case label:
+        case asmtext:
+            return 0;
+        }
+        return 0;
+    }
     // Name of a variable operand
     std::string get_varname() const
     {
@@ -241,6 +265,13 @@ class codew
             return str;
         else
             throw std::runtime_error("internal error: not a token");
+    }
+    std::string get_asm() const
+    {
+        if(type == asmtext)
+            return str;
+        else
+            throw std::runtime_error("internal error: not assembly text");
     }
     int linenum() const { return lnum; }
     std::string to_asm()

@@ -43,6 +43,10 @@
 #include "parser.h"
 #include <functional>
 
+static int string_expr_capacity(
+    const parse &s, const std::vector<codew> &code, size_t begin, size_t end,
+    const std::map<std::string, unsigned> &inferred);
+
 // Variable keys of FUNC private variables: "0<len>_<func>_<name>".  The key
 // starts with a digit, so it can't be a BASIC name, and the length prefix
 // makes it unique.
@@ -1186,6 +1190,7 @@ bool exb_E_FUNC_END(parse &s)
     if(s.cur_func.empty())
         return s.loop_error("ENDFUNC without FUNC");
     auto &f = s.funcs[s.cur_func];
+    f.end_line = s.linenum;
     auto l = s.pop_loop(LT_FUNC);
     if(l.empty())
         return false;
@@ -1438,7 +1443,7 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
         s.emit_varn(key);
         s.emit_tok("TOK_PUSH");
     }
-    s.fcalls.push_back({name, kind, start, {}, result_keys});
+    s.fcalls.push_back({name, kind, start, {}, result_keys, s.code->size()});
     s.add_text(name + type_suffix(t));
     return true;
 }
@@ -1640,7 +1645,24 @@ bool exb_E_ARG_NEXT(parse &s)
     if(s.fcalls.empty())
         return false;
     auto &c = s.fcalls.back();
-    live_args(s, c);
+    auto index = live_args(s, c);
+    const auto &param = s.funcs[c.name].params[index];
+    if(param.type == VT_STRING &&
+       (param.mode == parse::PM_VALUE || param.mode == parse::PM_CONST))
+    {
+        static const std::map<std::string, unsigned> no_inferred_capacities;
+        auto begin = c.args.empty() ? c.code_start : c.args.back();
+        int capacity = string_expr_capacity(s, *s.code, begin, s.code->size(),
+                                            no_inferred_capacities);
+        auto &capacities = s.funcs[c.name].string_argument_capacities;
+        if(capacities.empty())
+            capacities.resize(s.funcs[c.name].params.size(), -1);
+        auto &known = capacities[index];
+        if(capacity < 0)
+            known = -2;
+        else if(known != -2)
+            known = std::max(known, capacity);
+    }
     c.args.push_back(s.code->size());
     return true;
 }
@@ -1798,9 +1820,599 @@ bool exb_E_RUN_CALL(parse &s)
     return true;
 }
 
+static int16_t wrap_word(int value)
+{
+    return int16_t(uint16_t(value));
+}
+
+struct known_value
+{
+    bool known = false;
+    int value = 0;
+};
+
+static void propagate_startup_constants(parse &s, std::vector<codew> &code)
+{
+    std::map<std::string, size_t> labels;
+    for(size_t i = 0; i < code.size(); i++)
+        if(code[i].is_label())
+            labels[code[i].get_str()] = i;
+
+    std::map<std::string, int> values;
+    std::map<size_t, int> constant_loads;
+    std::map<size_t, bool> branch_rewrites;
+    std::map<size_t, int> boolean_constants;
+    std::vector<bool> dead(code.size(), false);
+    known_value accumulator;
+    std::vector<known_value> stack;
+    auto binary = [&](const std::string &name) {
+        if(stack.empty() || !accumulator.known)
+        {
+            accumulator.known = false;
+            if(!stack.empty())
+                stack.pop_back();
+            return;
+        }
+        auto lhs = stack.back();
+        stack.pop_back();
+        if(!lhs.known)
+        {
+            accumulator.known = false;
+            return;
+        }
+        int a = lhs.value, b = accumulator.value;
+        if(name == "TOK_ADD") accumulator.value = wrap_word(a + b);
+        else if(name == "TOK_SUB") accumulator.value = wrap_word(a - b);
+        else if(name == "TOK_MUL") accumulator.value = wrap_word(a * b);
+        else if(name == "TOK_DIV" && b) accumulator.value = wrap_word(a / b);
+        else if(name == "TOK_MOD" && b) accumulator.value = wrap_word(a % b);
+        else if(name == "TOK_BIT_AND") accumulator.value = a & b;
+        else if(name == "TOK_BIT_OR") accumulator.value = a | b;
+        else if(name == "TOK_BIT_EXOR") accumulator.value = a ^ b;
+        else if(name == "TOK_EQ") accumulator.value = a == b;
+        else if(name == "TOK_NEQ") accumulator.value = a != b;
+        else if(name == "TOK_LT") accumulator.value = a < b;
+        else if(name == "TOK_GT") accumulator.value = a > b;
+        else if(name == "TOK_USHL" && b >= 0 && b < 16)
+            accumulator.value = wrap_word(a << b);
+        else
+            accumulator.known = false;
+    };
+    auto scalar_word = [&](const std::string &name) {
+        auto found = s.vars.find(name);
+        if(found == s.vars.end())
+            return false;
+        auto type = VarType(found->second & 0xFF);
+        return type == VT_WORD;
+    };
+
+    size_t pc = 0;
+    size_t steps = 0;
+    const size_t step_limit = code.size() * 4 + 16;
+    while(pc < code.size() && steps++ < step_limit)
+    {
+        if(!code[pc].is_tok())
+        {
+            pc++;
+            continue;
+        }
+        auto name = code[pc].get_tok();
+        auto next = pc + 1;
+        auto operand = [&]() -> const codew * {
+            return pc + 1 < code.size() ? &code[pc + 1] : nullptr;
+        };
+        auto jump_target = [&](size_t &target) {
+            if(!operand() || !operand()->is_sword())
+                return false;
+            auto label = *operand();
+            auto found = labels.find(label.get_str());
+            if(found == labels.end())
+                return false;
+            target = found->second;
+            return true;
+        };
+        auto follow_branch = [&](bool take) {
+            size_t target;
+            if(!jump_target(target))
+                return false;
+            if(take)
+            {
+                if(target <= pc)
+                    return false;
+                next = target;
+            }
+            else
+                next = pc + 2;
+            return true;
+        };
+
+        if(name == "TOK_NUM" || name == "TOK_BYTE")
+        {
+            if(operand() && (operand()->is_word() || operand()->is_byte()))
+                accumulator = {true, operand()->get_val()};
+            else
+                accumulator.known = false;
+            next = pc + 2;
+        }
+        else if(name == "TOK_0")
+            accumulator = {true, 0};
+        else if(name == "TOK_1")
+            accumulator = {true, 1};
+        else if(name == "TOK_VAR_LOAD" && operand() && operand()->is_varn())
+        {
+            auto variable = operand()->get_varname();
+            if(scalar_word(variable) && values.count(variable))
+            {
+                accumulator = {true, values[variable]};
+                constant_loads[pc] = accumulator.value;
+            }
+            else
+                accumulator.known = false;
+            next = pc + 2;
+        }
+        else if(name == "TOK_VAR_STORE" && operand() && operand()->is_varn())
+        {
+            auto variable = operand()->get_varname();
+            if(scalar_word(variable))
+            {
+                if(accumulator.known)
+                    values[variable] = wrap_word(accumulator.value);
+                else
+                    values.erase(variable);
+            }
+            accumulator.known = false;
+            next = pc + 2;
+        }
+        else if(name == "TOK_VAR_STORE_0" && operand() && operand()->is_varn())
+        {
+            auto variable = operand()->get_varname();
+            if(scalar_word(variable))
+                values[variable] = 0;
+            accumulator.known = false;
+            next = pc + 2;
+        }
+        else if(name == "TOK_PUSH")
+            stack.push_back(accumulator);
+        else if(name == "TOK_POP")
+        {
+            if(stack.empty())
+                accumulator.known = false;
+            else
+            {
+                accumulator = stack.back();
+                stack.pop_back();
+            }
+        }
+        else if(name == "TOK_EQ_BYTE")
+        {
+            if(operand() && operand()->is_byte() && accumulator.known)
+            {
+                accumulator.value = accumulator.value == operand()->get_val();
+                boolean_constants[pc] = accumulator.value;
+            }
+            else
+                accumulator.known = false;
+            next = pc + 2;
+        }
+        else if(name == "TOK_NEG")
+        {
+            if(accumulator.known)
+                accumulator.value = wrap_word(-accumulator.value);
+        }
+        else if(name == "TOK_L_NOT" || name == "TOK_COMP_0")
+        {
+            if(accumulator.known)
+            {
+                accumulator.value = name == "TOK_COMP_0"
+                                        ? accumulator.value != 0
+                                        : !accumulator.value;
+                boolean_constants[pc] = accumulator.value;
+            }
+        }
+        else if(name == "TOK_ADD" || name == "TOK_SUB" || name == "TOK_MUL" ||
+                name == "TOK_DIV" || name == "TOK_MOD" || name == "TOK_BIT_AND" ||
+                name == "TOK_BIT_OR" || name == "TOK_BIT_EXOR" || name == "TOK_EQ" ||
+                name == "TOK_NEQ" || name == "TOK_LT" || name == "TOK_GT" ||
+                name == "TOK_USHL")
+        {
+            binary(name);
+        }
+        else if(name == "TOK_DIM_CHK")
+        {
+            if(operand() && operand()->is_byte() && accumulator.known)
+            {
+                auto maximum = operand()->get_val() * 256 + 255;
+                if(accumulator.value >= 0 && accumulator.value <= maximum)
+                    accumulator.value++;
+                else
+                    accumulator.known = false;
+            }
+            else
+                accumulator.known = false;
+            next = pc + 2;
+        }
+        else if(name == "TOK_DIM" && operand() && operand()->is_varn())
+        {
+            const auto &variable = operand()->get_varname();
+            auto line = unsigned(operand()->linenum());
+            if(accumulator.known && accumulator.value > 0)
+                for(auto &array : s.startup_arrays)
+                    if(array.name == variable && array.line == line)
+                    {
+                        array.elements = unsigned(accumulator.value);
+                        array.bytes = array.elements * array.element_size;
+                        array.known = true;
+                    }
+            accumulator.known = false;
+            next = pc + 2;
+        }
+        else if(name == "TOK_SC_OR" || name == "TOK_SC_AND" ||
+                name == "TOK_CJUMP" || name == "TOK_CNJUMP")
+        {
+            if(!accumulator.known)
+                break;
+            bool take = name == "TOK_SC_OR" ? accumulator.value != 0
+                        : name == "TOK_SC_AND" ? accumulator.value == 0
+                        : name == "TOK_CJUMP" ? accumulator.value == 0
+                                                 : accumulator.value != 0;
+            if(!follow_branch(take))
+                break;
+            branch_rewrites[pc] = take;
+            if(take)
+            {
+                size_t target;
+                if(!jump_target(target))
+                    break;
+                bool has_inner_label = false;
+                for(size_t skipped = pc + 2; skipped < target; skipped++)
+                    has_inner_label = has_inner_label || code[skipped].is_label();
+                if(!has_inner_label)
+                    for(size_t skipped = pc + 2; skipped < target; skipped++)
+                        dead[skipped] = true;
+            }
+        }
+        else if(name == "TOK_JUMP")
+        {
+            if(!follow_branch(true))
+                break;
+            size_t target;
+            if(!jump_target(target))
+                break;
+            bool has_inner_label = false;
+            for(size_t skipped = pc + 2; skipped < target; skipped++)
+                has_inner_label = has_inner_label || code[skipped].is_label();
+            if(!has_inner_label)
+                for(size_t skipped = pc + 2; skipped < target; skipped++)
+                    dead[skipped] = true;
+            accumulator.known = false;
+        }
+        else if(name == "TOK_CALL" || name == "TOK_USR_CALL" ||
+                name == "TOK_NUM_POKE" || name == "TOK_BYTE_POKE" ||
+                name == "TOK_DPOKE" || name == "TOK_POKE" ||
+                name == "TOK_INCVAR" || name == "TOK_DECVAR" ||
+                name == "TOK_VAR_ADD_VAR")
+            break;
+        else if(name == "TOK_END" || name == "TOK_RET" || name == "TOK_CRET" ||
+                name == "TOK_CNRET")
+            break;
+        else
+            break;
+        pc = next;
+    }
+
+    std::vector<codew> optimized;
+    for(size_t i = 0; i < code.size(); i++)
+    {
+        if(dead[i])
+            continue;
+        auto branch = branch_rewrites.find(i);
+        if(branch != branch_rewrites.end())
+        {
+            if(branch->second)
+                optimized.push_back(codew::ctok("TOK_JUMP", code[i].linenum()));
+            i++;
+            if(branch->second && i < code.size())
+                optimized.push_back(code[i]);
+            continue;
+        }
+        auto boolean = boolean_constants.find(i);
+        if(boolean != boolean_constants.end())
+        {
+            optimized.push_back(codew::ctok(boolean->second ? "TOK_1" : "TOK_0",
+                                            code[i].linenum()));
+            if(code[i].is_tok("TOK_EQ_BYTE"))
+                i++;
+            continue;
+        }
+        auto constant = constant_loads.find(i);
+        if(constant != constant_loads.end())
+        {
+            int line = code[i].linenum();
+            optimized.push_back(codew::ctok("TOK_NUM", line));
+            optimized.push_back(codew::cword(constant->second, line));
+            i++;
+            continue;
+        }
+        optimized.push_back(code[i]);
+    }
+    code.swap(optimized);
+}
+
+static int pushed_string_bound(const std::vector<codew> &code, size_t op)
+{
+    if(op >= 2 && code[op - 2].is_tok("TOK_PUSH_BYTE") && code[op - 1].is_byte())
+        return code[op - 1].get_val();
+    if(op >= 3 && code[op - 3].is_tok("TOK_PUSH") &&
+       code[op - 2].is_tok("TOK_BYTE") && code[op - 1].is_byte())
+        return code[op - 1].get_val();
+    if(op >= 2 && code[op - 2].is_tok("TOK_PUSH_NUM") && code[op - 1].is_word())
+    {
+        int value = int16_t(code[op - 1].get_val());
+        if(value >= 0)
+            return value;
+    }
+    if(op >= 3 && code[op - 3].is_tok("TOK_PUSH") &&
+       code[op - 2].is_tok("TOK_NUM") && code[op - 1].is_word())
+    {
+        int value = int16_t(code[op - 1].get_val());
+        if(value >= 0)
+            return value;
+    }
+    return -1;
+}
+
+static int string_expr_capacity(
+    const parse &s, const std::vector<codew> &code, size_t begin, size_t end,
+    const std::map<std::string, unsigned> &inferred)
+{
+    int capacity = -1;
+    int concatenated_capacity = 0;
+    bool has_string_value = false;
+    bool concatenating = false;
+    for(size_t i = begin; i < end && i < code.size(); i++)
+    {
+        if(code[i].is_tok("TOK_CSTRING") && i + 1 < end && code[i + 1].is_string())
+        {
+            auto value = code[i + 1];
+            capacity = int(std::min<size_t>(255, value.get_str().size()));
+            has_string_value = true;
+            i++;
+        }
+        else if((code[i].is_tok("TOK_VAR_LOAD") || code[i].is_tok("TOK_PUSH_VAR_LOAD")) &&
+                i + 1 < end && code[i + 1].is_varn())
+        {
+            auto key = code[i + 1].get_varname();
+            auto var = s.vars.find(key);
+            if(var != s.vars.end() && VarType(var->second & 0xFF) == VT_STRING)
+            {
+                auto bounded = s.bounded_buffers.find(key);
+                auto known = inferred.find(key);
+                capacity = int(bounded != s.bounded_buffers.end()
+                                   ? bounded->second.capacity
+                                   : known != inferred.end() ? known->second : 255u);
+                has_string_value = true;
+            }
+            else
+            {
+                capacity = -1;
+                has_string_value = false;
+            }
+            i++;
+        }
+        else if(code[i].is_tok("TOK_STR_IDX"))
+        {
+            auto bound = pushed_string_bound(code, i);
+            if(bound >= 0)
+            {
+                capacity = std::min(bound, 255);
+                has_string_value = true;
+            }
+            else
+            {
+                capacity = -1;
+                has_string_value = true;
+            }
+        }
+        else if(code[i].is_tok("TOK_STRF"))
+        {
+            if(i + 1 < end && code[i + 1].is_byte())
+            {
+                auto function = code[i + 1].get_val();
+                if(function == 0 || function == 1 || function == 2)
+                {
+                    auto bound = pushed_string_bound(code, i);
+                    if(bound >= 0)
+                        capacity = std::min(bound, 255);
+                    else
+                        capacity = -1;
+                    has_string_value = true;
+                }
+                else if(function >= 3 && function <= 6)
+                {
+                    // Case conversion and trimming cannot enlarge a string.
+                }
+                else
+                {
+                    capacity = -1;
+                    has_string_value = true;
+                }
+            }
+            i++;
+        }
+        else if(code[i].is_tok("TOK_TSTR_SET"))
+        {
+            if(!has_string_value || capacity < 0)
+                return -1;
+            concatenated_capacity = capacity;
+            concatenating = true;
+            capacity = -1;
+            has_string_value = false;
+            i++;
+        }
+        else if(code[i].is_tok("TOK_TSTR_ADD"))
+        {
+            if(!concatenating || !has_string_value || capacity < 0)
+                return -1;
+            concatenated_capacity =
+                std::min(255, concatenated_capacity + capacity);
+            capacity = -1;
+            has_string_value = false;
+            i++;
+        }
+        else if(code[i].is_tok("TOK_CALL") || code[i].is_tok("TOK_USR_CALL") ||
+                code[i].is_tok("TOK_TEXT_TO_STRING") || code[i].is_tok("TOK_UINT_STR") ||
+                code[i].is_tok("TOK_INT_STR") || code[i].is_tok("TOK_FP_STR"))
+        {
+            capacity = -1;
+            has_string_value = true;
+        }
+    }
+    if(concatenating)
+        return has_string_value && capacity >= 0
+                   ? std::min(255, concatenated_capacity + capacity)
+                   : has_string_value ? -1 : concatenated_capacity;
+    return has_string_value ? capacity : -1;
+}
+
+static void infer_string_storage(parse &s, bool module_mode)
+{
+    std::map<std::string, unsigned> inferred;
+    std::set<std::string> invalid;
+    std::set<std::string> owned_locals;
+    std::set<std::string> value_parameters;
+    for(const auto &routine : s.funcs)
+    {
+        for(const auto &key : routine.second.locals)
+            if(var_type(s, key) == VT_STRING && !routine.second.reference_locals.count(key))
+                owned_locals.insert(key);
+        for(const auto &param : routine.second.params)
+            if(param.type == VT_STRING && param.mode == parse::PM_VALUE)
+                value_parameters.insert(exb_local_key(routine.first, vkey(param)));
+    }
+    if(!module_mode)
+        for(const auto &routine : s.funcs)
+            for(size_t i = 0; i < routine.second.params.size() &&
+                              i < routine.second.string_argument_capacities.size(); i++)
+                if(routine.second.params[i].type == VT_STRING &&
+                   (routine.second.params[i].mode == parse::PM_VALUE ||
+                    routine.second.params[i].mode == parse::PM_CONST) &&
+                   routine.second.string_argument_capacities[i] >= 0)
+                    inferred[exb_local_key(routine.first, vkey(routine.second.params[i]))] =
+                        unsigned(routine.second.string_argument_capacities[i]);
+
+    auto invalidate = [&](const std::string &key) {
+        invalid.insert(key);
+        inferred.erase(key);
+    };
+
+    for(auto &block : s.blocks)
+    {
+        const auto &code = block.second;
+        std::map<std::string, unsigned> concat_capacity;
+        std::map<std::string, bool> concat_known;
+        std::map<std::string, size_t> concat_component_start;
+        size_t line_start = 0;
+        int previous_line = -1;
+        for(size_t i = 0; i < code.size(); i++)
+        {
+            int line = code[i].linenum();
+            if(line != previous_line)
+            {
+                previous_line = line;
+                line_start = i;
+            }
+            if(!code[i].is_tok() || i + 1 >= code.size() || !code[i + 1].is_varn())
+                continue;
+            auto key = code[i + 1].get_varname();
+            if(code[i].is_tok("TOK_TSTR_SET"))
+            {
+                auto source = string_expr_capacity(s, code, line_start, i, inferred);
+                concat_known[key] = source >= 0;
+                concat_capacity[key] = source >= 0 ? unsigned(std::min(source, 255)) : 0;
+                concat_component_start[key] = i + 2;
+                if(source < 0 && owned_locals.count(key))
+                    invalidate(key);
+                i++;
+            }
+            else if(code[i].is_tok("TOK_TSTR_ADD"))
+            {
+                auto source = string_expr_capacity(
+                    s, code, concat_component_start.count(key)
+                                 ? concat_component_start[key] : line_start,
+                    i, inferred);
+                if(source < 0 || !concat_known[key])
+                {
+                    concat_known[key] = false;
+                    if(owned_locals.count(key))
+                        invalidate(key);
+                }
+                else
+                    concat_capacity[key] =
+                        std::min(255u, concat_capacity[key] + unsigned(source));
+                concat_component_start[key] = i + 2;
+                if(concat_known[key] && owned_locals.count(key) && !invalid.count(key))
+                    inferred[key] = concat_capacity[key];
+                i++;
+            }
+            else if(code[i].is_tok("TOK_VAR_SADDR") && owned_locals.count(key))
+            {
+                size_t copy = i + 2;
+                while(copy < code.size() && code[copy].linenum() == line &&
+                      !code[copy].is_tok("TOK_COPY_STR") &&
+                      !code[copy].is_tok("TOK_CAT_STR") &&
+                      !code[copy].is_tok("TOK_VAR_SADDR"))
+                    copy++;
+                if(copy < code.size() && code[copy].linenum() == line &&
+                   (code[copy].is_tok("TOK_COPY_STR") || code[copy].is_tok("TOK_CAT_STR")))
+                {
+                    bool parameter_pop = false;
+                    if(value_parameters.count(key))
+                        for(size_t token = i + 2; token < copy; token++)
+                            parameter_pop = parameter_pop || code[token].is_tok("TOK_POP");
+                    if(parameter_pop)
+                    {
+                        i++;
+                        continue;
+                    }
+                    auto source = string_expr_capacity(s, code, i + 2, copy, inferred);
+                    if(source >= 0)
+                    {
+                        auto old = inferred.find(key);
+                        unsigned value = unsigned(source);
+                        if(code[copy].is_tok("TOK_CAT_STR"))
+                        {
+                            if(old == inferred.end())
+                                source = -1;
+                            else
+                                value = std::min(255u, old->second + value);
+                        }
+                        if(source >= 0)
+                            inferred[key] = std::max(inferred[key], value);
+                        else
+                            invalidate(key);
+                    }
+                    else
+                        invalidate(key);
+                }
+                i++;
+            }
+        }
+    }
+
+    for(const auto &key : owned_locals)
+    {
+        auto found = inferred.find(key);
+        if(found != inferred.end() && found->second < 255 && !invalid.count(key))
+            s.bounded_buffers[key] = {VT_STRING, found->second};
+    }
+}
+
 std::string exb_finalize(parse &s, std::vector<codew> &code,
                          bool module_mode)
 {
+    propagate_startup_constants(s, code);
+    infer_string_storage(s, module_mode);
+
     // Whole-program reachability: function blocks reachable from the BASIC
     // entry block (or every public function in module mode) are retained.
     // The pass is conservative for indirect/native boundaries: module entry
@@ -2095,6 +2707,7 @@ bool exb_E_CAT_SET(parse &s)
     if(!s.vars.count(key) && !s.cur_func.empty() && s.funcs.count(s.cur_func))
         s.funcs[s.cur_func].locals.push_back(key);
     create_var(s, key, VT_STRING);
+    s.string_temp_lines[key] = s.linenum;
     s.cat_chains.push_back(s.code->size());
     s.cat_open.push_back(k);
     s.emit_tok("TOK_TSTR_SET");

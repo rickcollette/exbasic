@@ -178,6 +178,7 @@ class parse
         std::string name;
         std::string type;
         unsigned line = 0;
+        unsigned element_size = 0;
         unsigned elements = 0;
         unsigned bytes = 0;
         bool known = false;
@@ -224,6 +225,10 @@ class parse
         std::vector<std::string> locals; // variable keys stored in each call frame
         std::map<std::string, unsigned> frame_offsets;
         unsigned frame_size = 0;
+        int end_line = 0;
+        // Maximum caller-proven capacity of each STRING parameter:
+        // -1 means no analyzed calls, -2 means at least one unknown call.
+        std::vector<int> string_argument_capacities;
         // Reference parameters occupy only their pointer descriptor. Owned
         // strings also reserve their Pascal-string buffer in the frame.
         std::set<std::string> reference_locals;
@@ -250,6 +255,7 @@ class parse
         size_t start;              // input position of the call
         std::vector<size_t> args;  // code size after each parsed argument
         std::vector<std::string> result_keys; // caller-owned return storage
+        size_t code_start = 0;
     };
     enum native_abi
     {
@@ -289,6 +295,7 @@ class parse
     std::vector<std::pair<VarType, size_t>> ret_vals;
     // Call graph: routine name -> called routines, used to find recursion
     std::map<std::string, std::set<std::string>> call_graph;
+    std::map<std::string, int> string_temp_lines;
     // String "+" chains of the current statement: code position of the
     // TOK_TSTR_SET of each chain, and the chains being parsed
     std::vector<size_t> cat_chains;

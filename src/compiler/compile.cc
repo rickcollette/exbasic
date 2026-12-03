@@ -97,6 +97,122 @@ static int readLine(std::string &r, std::istream &is)
     return 0;
 }
 
+static unsigned estimate_native_instruction_size(std::string text)
+{
+    auto comment = text.find(';');
+    if(comment != std::string::npos)
+        text.resize(comment);
+    auto first = text.find_first_not_of(" \t");
+    if(first == std::string::npos)
+        return 0;
+    text.erase(0, first);
+    if(text.back() == ':')
+        return 0;
+    std::istringstream input(text);
+    std::string opcode, operand;
+    input >> opcode;
+    std::getline(input, operand);
+    auto begin = operand.find_first_not_of(" \t");
+    if(begin == std::string::npos)
+        operand.clear();
+    else
+        operand.erase(0, begin);
+    if(opcode == ".byte" || opcode == ".word" || opcode == ".dword")
+    {
+        unsigned width = opcode == ".byte" ? 1 : opcode == ".word" ? 2 : 4;
+        unsigned count = 1;
+        bool quoted = false;
+        for(char c : operand)
+        {
+            if(c == '"')
+                quoted = !quoted;
+            else if(c == ',' && !quoted)
+                count++;
+        }
+        return width * count;
+    }
+
+    static const std::set<std::string> implied = {
+        "brk", "clc", "cld", "cli", "clv", "dex", "dey", "inx", "iny",
+        "nop", "pha", "php", "pla", "plp", "rti", "rts", "sec", "sed",
+        "sei", "tax", "tay", "tsx", "txa", "txs", "tya"
+    };
+    static const std::set<std::string> branches = {
+        "bcc", "bcs", "beq", "bmi", "bne", "bpl", "bvc", "bvs"
+    };
+    if(implied.count(opcode))
+        return 1;
+    if(branches.count(opcode))
+        return 2;
+    if(opcode == "jsr" || opcode == "jmp")
+        return 3;
+    if(operand.empty())
+        return 1;
+    if(operand[0] == '#')
+        return 2;
+    if(operand[0] == '(')
+        return 2;
+
+    static const std::set<std::string> zero_page = {
+        "sptr", "saddr", "cptr", "next_instruction", "tmp1", "tmp2", "tmp3",
+        "nat_stk"
+    };
+    auto suffix = operand.find_first_of(", \t");
+    auto address = operand.substr(0, suffix);
+    if(zero_page.count(address))
+        return 2;
+    unsigned long value = 0;
+    unsigned base = 10;
+    size_t first_digit = 0;
+    if(!address.empty() && address[0] == '$')
+    {
+        base = 16;
+        first_digit = 1;
+    }
+    if(first_digit == address.size())
+        return 3;
+    for(size_t i = first_digit; i < address.size(); i++)
+    {
+        unsigned digit;
+        char c = address[i];
+        if(c >= '0' && c <= '9')
+            digit = unsigned(c - '0');
+        else if(base == 16 && c >= 'a' && c <= 'f')
+            digit = unsigned(c - 'a') + 10;
+        else if(base == 16 && c >= 'A' && c <= 'F')
+            digit = unsigned(c - 'A') + 10;
+        else
+            return 3;
+        if(digit >= base || value > (65535 - digit) / base)
+            return 3;
+        value = value * base + digit;
+    }
+    return value <= 255 ? 2 : 3;
+}
+
+static std::string runtime_helper_for_token(const std::string &token)
+{
+    if(token == "TOK_COPY_STR" || token == "TOK_TEXT_COPY" ||
+       token == "TOK_TEXT_COPY_STR" || token == "TOK_TEXT_CAT" ||
+       token == "TOK_TEXT_CAT_STR" || token == "TOK_TEXT_TO_STRING")
+        return "EXE_COPY_STR";
+    if(token == "TOK_CAT_STR")
+        return "EXE_CAT_STR";
+    if(token == "TOK_TSTR_SET")
+        return "EXE_TSTR_SET";
+    if(token == "TOK_TSTR_ADD")
+        return "EXE_TSTR_ADD";
+    if(token == "TOK_CMP_STR" || token == "TOK_TEXT_CMP")
+        return "EXE_CMP_STR";
+    if(token == "TOK_PRINT_STR" || token == "TOK_PRINT_TEXT")
+        return "EXE_PRINT_STR";
+    if(token == "TOK_STR_IDX")
+        return "EXE_STR_IDX";
+    if(token == "TOK_STRF")
+        return "EXE_STRF";
+    return std::string();
+}
+
 // Parses one source line
 
 // Looks for common mistakes in a statement that can't be parsed, to give a
@@ -1571,6 +1687,77 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                 debug_variables.push_back(
                     {name, scope, get_vt_name(type), var_symbol(v.first), get_vt_size(type)});
         }
+    struct routine_code_metrics
+    {
+        uint64_t bytecode = 0;
+        uint64_t native = 0;
+        uint64_t literals = 0;
+        std::set<std::string> helpers;
+    };
+    std::map<std::string, routine_code_metrics> routine_metrics;
+    std::set<std::string> root_helpers;
+    auto attributed_code = s.full_code();
+    for(auto item : attributed_code)
+    {
+        std::string owner;
+        bool in_unemitted_routine = false;
+        for(const auto &function : s.funcs)
+            if(function.second.end_line >= function.second.line &&
+               item.linenum() >= function.second.line &&
+               item.linenum() <= function.second.end_line)
+            {
+                if(function.second.emitted)
+                    owner = function.first;
+                else
+                    in_unemitted_routine = true;
+                break;
+            }
+        if(in_unemitted_routine)
+            continue;
+        routine_code_metrics *metrics =
+            owner.empty() ? nullptr : &routine_metrics[owner];
+        if(item.is_asm())
+        {
+            auto text = item.get_asm();
+            if(metrics)
+                metrics->native += estimate_native_instruction_size(text);
+            for(const auto &helper : native_helpers)
+                if(text.find(helper) != std::string::npos)
+                {
+                    if(owner.empty())
+                        root_helpers.insert(helper);
+                    else
+                        metrics->helpers.insert(helper);
+                }
+        }
+        else
+        {
+            if(metrics)
+                metrics->bytecode += item.encoded_size();
+            if(item.is_string() && metrics)
+            {
+                auto value = item;
+                metrics->literals += value.get_str().size() + 1;
+            }
+            if(item.is_tok())
+            {
+                auto helper = runtime_helper_for_token(item.get_tok());
+                if(!helper.empty())
+                {
+                    if(owner.empty())
+                        root_helpers.insert(helper);
+                    else
+                        metrics->helpers.insert(helper);
+                }
+            }
+        }
+    }
+    std::map<std::string, std::set<std::string>> helper_users;
+    for(const auto &helper : root_helpers)
+        helper_users[helper].insert("<root>");
+    for(const auto &routine : routine_metrics)
+        for(const auto &helper : routine.second.helpers)
+            helper_users[helper].insert(routine.first);
     for(const auto &function : s.funcs)
     {
         if(!function.second.defined)
@@ -1580,6 +1767,18 @@ int compiler::compile_file(std::string iname, std::string output_filename,
         frame.size = function.second.frame_size;
         frame.reachable = function.second.reachable;
         frame.emitted = function.second.emitted;
+        auto metrics = routine_metrics.find(function.first);
+        if(metrics != routine_metrics.end())
+        {
+            frame.bytecode_bytes = metrics->second.bytecode;
+            frame.native_bytes_estimate = metrics->second.native;
+            frame.literal_bytes = metrics->second.literals;
+            frame.runtime_helpers.assign(metrics->second.helpers.begin(),
+                                         metrics->second.helpers.end());
+            for(const auto &helper : metrics->second.helpers)
+                if(helper_users[helper].size() == 1 && !root_helpers.count(helper))
+                    frame.exclusive_runtime_helpers.push_back(helper);
+        }
         for(const auto &edge : s.call_graph)
             if(edge.second.count(function.first))
                 frame.callers.push_back(edge.first.empty() ? "<root>" : edge.first);
@@ -1634,15 +1833,19 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                 storage = "frame-marker";
             if(bounded != s.bounded_buffers.end())
                 storage = "fixed-buffer";
+            auto source = s.string_temp_lines.find(key);
+            int source_line = hidden_temp && source != s.string_temp_lines.end()
+                                  ? source->second
+                                  : 0;
             auto offset = function.second.frame_offsets.find(key);
-            frame.members.push_back({name, get_vt_name(type), storage,
-                                     offset == function.second.frame_offsets.end()
-                                         ? 0
-                                         : int(offset->second),
-                                      size,
-                                      bounded == s.bounded_buffers.end()
-                                          ? -1
-                                          : int(bounded->second.capacity)});
+            compiler::debug_frame::member member{
+                name, get_vt_name(type), storage,
+                offset == function.second.frame_offsets.end() ? 0 : int(offset->second),
+                size, bounded == s.bounded_buffers.end()
+                          ? -1
+                          : int(bounded->second.capacity)};
+            member.source_line = source_line;
+            frame.members.push_back(member);
         }
         debug_frames.push_back(frame);
     }

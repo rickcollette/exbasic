@@ -84,7 +84,7 @@ assert data["memory"]["effective_exclusive"] == 0xAF00
 assert data["memory"]["run_workspace"] == {"start": 0x0500, "size": 256}
 assert data["memory"]["fixed_startup_buffer_bytes"] == 674
 assert data["memory"]["known_startup_array_bytes"] == 0
-assert data["memory"]["minimum_provable_startup_heap_bytes"] == 522
+assert data["memory"]["minimum_provable_startup_heap_bytes"] == 64
 assert data["memory"]["unquantified_startup_array_count"] == 0
 for key in ("optimizer", "source_files", "source_lines", "linker_segments",
             "symbols", "address_spans", "frames", "temporary_pools",
