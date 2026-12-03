@@ -67,6 +67,7 @@ static int show_help()
                  " -keep\t\tkeep intermediate files on compilation\n"
                  " -g\t\tsave listings, labels and versioned debug JSON\n"
                  " -memory-report[:file]\twrite a linked-memory summary\n"
+                 " -optimize:<size|speed|headroom>\tselect optimizer ranking policy\n"
                  " -C:<name>\tselect linker config file name\n"
                  " -S:<addr>\tselect binary starting address\n"
                  " -memtop:<addr>\tset the inclusive target memory ceiling\n"
@@ -378,6 +379,12 @@ static void write_debug_json(const std::string &name, const compiler &comp,
         out << "{\"routine\": \"" << json_escape(frame.routine) << "\", \"size\": "
             << frame.size << ", \"recursion_capacity_estimate\": "
             << (frame.size ? (memtop + 1 - reserve_top) / frame.size : 0)
+            << ", \"reachable\": " << (frame.reachable ? "true" : "false")
+            << ", \"emitted\": " << (frame.emitted ? "true" : "false")
+            << ", \"callers\": [";
+        for(size_t c = 0; c < frame.callers.size(); c++)
+            out << (c ? ", " : "") << "\"" << json_escape(frame.callers[c]) << "\"";
+        out << "]"
             << ", \"members\": [";
         for(size_t m = 0; m < frame.members.size(); m++)
         {
@@ -442,7 +449,18 @@ static void write_debug_json(const std::string &name, const compiler &comp,
             out << (p ? ", " : "") << "\"" << json_escape(module.public_members[p]) << "\"";
         out << "]}";
     }
-    out << "],\n  \"known_heap_allocations\": []\n}\n";
+    out << "],\n  \"known_heap_allocations\": [";
+    bool heap_comma = false;
+    for(const auto &buffer : comp.debug_fixed_buffers)
+    {
+        if(heap_comma) out << ", ";
+        heap_comma = true;
+        out << "{\"kind\": \"fixed_buffer\", \"name\": \""
+            << json_escape(buffer.name) << "\", \"scope\": \""
+            << json_escape(buffer.scope) << "\", \"capacity\": " << buffer.capacity
+            << ", \"bytes\": " << buffer.size << ", \"startup\": true}";
+    }
+    out << "]\n}\n";
 }
 
 static void write_memory_report(std::ostream &out, const compiler &comp, const target &tgt,
@@ -476,6 +494,25 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
     for(const auto &buffer : comp.debug_fixed_buffers)
         out << "    " << buffer.scope << "." << buffer.name << " (" << buffer.type
             << ", capacity " << buffer.capacity << "): " << buffer.size << " bytes\n";
+    uint32_t largest_frame = 0;
+    for(const auto &frame : comp.debug_frames)
+        if(frame.reachable)
+            largest_frame = std::max<uint32_t>(largest_frame, frame.size);
+    uint32_t minimum_startup_heap = fixed_bytes + largest_frame;
+    uint32_t effective_top = memtop + 1 - reserve_top;
+    uint32_t linked_storage = 0;
+    for(long used : score)
+        if(used > 0)
+            linked_storage += uint32_t(used);
+    out << "  Minimum provable startup heap: " << minimum_startup_heap
+        << " bytes (fixed buffers " << fixed_bytes
+        << " + active frame " << largest_frame << ")\n";
+    if(linked_storage + minimum_startup_heap <= effective_top)
+        out << "  Post-startup free: "
+            << (effective_top - linked_storage - minimum_startup_heap)
+            << " bytes\n";
+    else
+        out << "  Post-startup free: 0 bytes (startup requirement exceeds ceiling)\n";
     out << "  Per-call frames:\n";
     if(comp.debug_frames.empty())
         out << "    none\n";
@@ -483,6 +520,7 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
     {
         auto available = memtop + 1 - reserve_top;
         out << "    " << frame.routine << ": " << frame.size << " bytes";
+        out << " [" << (frame.reachable ? "reachable/emitted" : "discarded") << "]";
         if(frame.temporary_pool)
             out << " (temporary pool " << frame.temporary_pool << ")";
         if(frame.size)
@@ -528,6 +566,7 @@ int main(int argc, char **argv)
     bool keep_temps = false, do_listing = false, emit_debug = false, module_mode = false;
     bool memory_report = false;
     std::string memory_report_file;
+    std::string optimize_policy = "size";
     std::string target_name = "default";
     std::string cfg_file_def;
     std::string listing_ext = ".list";
@@ -629,6 +668,14 @@ int main(int argc, char **argv)
         }
         else if(arg == "-memory-report")
             memory_report = true;
+        else if(arg.rfind("-optimize:", 0) == 0 || arg.rfind("-optimize=", 0) == 0)
+        {
+            optimize_policy = arg.substr(10);
+            if(optimize_policy != "size" && optimize_policy != "speed" &&
+               optimize_policy != "headroom")
+                return show_error("invalid optimize policy '" + optimize_policy +
+                                  "' (use size, speed, or headroom)");
+        }
         else if(arg.rfind("-memory-report:", 0) == 0 ||
                 arg.rfind("-memory-report=", 0) == 0)
         {
@@ -1050,8 +1097,12 @@ int main(int argc, char **argv)
         };
         std::vector<std::vector<long>> score(cands.size());
         std::vector<bool> linked(cands.size(), false);
+        std::vector<long> candidate_headroom(cands.size(), 0);
         std::vector<build_artifacts> artifacts(cands.size());
         int best = -1;
+        auto speed_rank = [](const cand &c) {
+            return (c.all ? 300 : c.lean ? 100 : 200) + (c.ext ? 10 : 0);
+        };
         e = 0;
         for(size_t i = 0; i < cands.size(); i++)
         {
@@ -1070,8 +1121,36 @@ int main(int argc, char **argv)
                 link_failures.push_back(artifacts[i]);
             if(linked[i])
                 score[i] = candidate_score(artifacts[i]);
-            if(linked[i] && (best < 0 || score_less(score[i], score[best])))
-                best = i;
+            if(linked[i])
+            {
+                long used = 0;
+                for(long value : score[i])
+                    if(value > 0)
+                        used += value;
+                long fixed_bytes = 0;
+                for(const auto &buffer : comp.debug_fixed_buffers)
+                    fixed_bytes += buffer.size;
+                long largest_frame = 0;
+                for(const auto &frame : comp.debug_frames)
+                    if(frame.reachable)
+                        largest_frame = std::max<long>(largest_frame, frame.size);
+                candidate_headroom[i] = long(effective_top) - used -
+                                        fixed_bytes - largest_frame;
+            }
+            if(linked[i])
+            {
+                bool better = best < 0;
+                if(!better && optimize_policy == "speed")
+                    better = speed_rank(cands[i]) > speed_rank(cands[best]);
+                else if(!better && optimize_policy == "headroom")
+                {
+                    better = candidate_headroom[i] > candidate_headroom[best];
+                }
+                else if(!better)
+                    better = score_less(score[i], score[best]);
+                if(better)
+                    best = i;
+            }
         }
         if(e != 1 && best < 0)
         {
@@ -1081,6 +1160,27 @@ int main(int argc, char **argv)
         }
         else if(e != 1)
         {
+            std::cerr << "Optimizer candidates:\n";
+            for(size_t i = 0; i < cands.size(); i++)
+            {
+                if(!linked[i])
+                    continue;
+                const char *mode = cands[i].all ? "native-all"
+                                   : cands[i].lean ? "native-lean"
+                                                   : "native-hot";
+                std::cerr << "  " << i << ": " << mode
+                          << (cands[i].ext ? "+ext" : "-no-ext");
+                if(!score[i].empty())
+                {
+                    std::cerr << " size";
+                    for(long used : score[i])
+                        std::cerr << " " << used;
+                    std::cerr << " headroom "
+                              << (candidate_headroom[i] > 0 ? candidate_headroom[i] : 0)
+                              << " bytes";
+                }
+                std::cerr << (int(i) == best ? " (selected)\n" : "\n");
+            }
             if(best > 0)
             {
                 auto &c = cands[best];

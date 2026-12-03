@@ -1,5 +1,5 @@
 ' Compile with -g -memory-report to inspect globals, fixed buffers, frames,
-' caller-owned return temporaries, and the selected optimizer candidate.
+' caller-owned return temporaries, reachable routines, and optimizer selection.
 DIM Banner AS STRING(24)
 DIM Log AS TEXT(512)
 DIM Packet AS BLOB(128)
@@ -8,6 +8,12 @@ Banner = "DEBUG METADATA"
 PRINT Banner
 PRINT Decorate$(Banner)
 PRINT Accumulate(12L)
+
+' This routine is deliberately not called. With reachability pruning, it is
+' reported as discarded and contributes neither code nor frame storage.
+FUNC Dead()
+  PRINT "THIS ROUTINE IS NOT EMITTED"
+ENDFUNC
 
 FUNC Decorate$(CONST Value AS STRING)
   LOCAL Result$

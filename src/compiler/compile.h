@@ -64,6 +64,9 @@ class compiler
         std::string routine;
         int size = 0;
         int temporary_pool = 0;
+        bool reachable = true;
+        bool emitted = true;
+        std::vector<std::string> callers;
         std::vector<member> members;
     };
     struct debug_fixed_buffer

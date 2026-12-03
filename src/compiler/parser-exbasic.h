@@ -52,7 +52,8 @@ std::string exb_register_native(parse &s, int line);
 
 // Called after parsing: resolves the recursion save/restore markers in the
 // code. Returns an error message, or an empty string.
-std::string exb_finalize(parse &s, std::vector<codew> &code);
+std::string exb_finalize(parse &s, std::vector<codew> &code,
+                         bool module_mode = false);
 
 // Returns the assembly source for the COMMON variables table, or an empty
 // string if not needed.

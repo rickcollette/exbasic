@@ -1,0 +1,4 @@
+Name: Reachability pruning keeps only called FUNC routines
+Test: run
+Output:
+USED

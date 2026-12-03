@@ -14,7 +14,7 @@ fail() {
 }
 
 "$compiler" -h >"$out/help.txt" 2>&1
-for option in -module -module-path -memory-report -memtop -reserve-top -run-workspace; do
+for option in -module -module-path -memory-report -optimize -memtop -reserve-top -run-workspace; do
     grep -F -- "$option" "$out/help.txt" >/dev/null || fail "help omits $option"
 done
 
@@ -60,6 +60,16 @@ grep -F 'Reserved below MEMTOP: 256 bytes' "$out/debug-memory.txt" >/dev/null ||
     fail "memory report has the wrong reservation"
 grep -F 'RUN workspace: $500-$5FF' "$out/debug-memory.txt" >/dev/null || \
     fail "memory report has the wrong RUN workspace"
+grep -F 'Minimum provable startup heap:' "$out/debug-memory.txt" >/dev/null || \
+    fail "memory report omits startup heap headroom"
+
+"$compiler" -g -optimize:headroom \
+    -o "$out/debug-headroom.xex" samples/features/debug-memory.bas \
+    >"$out/optimize-headroom.log" 2>&1
+grep -F 'Optimizer candidates:' "$out/optimize-headroom.log" >/dev/null || \
+    fail "headroom optimization did not print a candidate table"
+grep -F 'headroom ' "$out/optimize-headroom.log" >/dev/null || \
+    fail "headroom optimization did not report candidate headroom"
 
 python - "$out/debug-memory.exdbg.json" <<'PY'
 import json
@@ -80,6 +90,10 @@ for key in ("optimizer", "source_files", "source_lines", "linker_segments",
             "known_heap_allocations"):
     assert key in data, key
 assert data["frames"]
+assert any(frame["reachable"] is True and frame["emitted"] is True
+           for frame in data["frames"])
+assert any(frame["reachable"] is False and frame["emitted"] is False
+           for frame in data["frames"])
 assert data["temporary_pools"]
 assert data["fixed_buffers"]
 assert all("column_start" in line and "column_end" in line

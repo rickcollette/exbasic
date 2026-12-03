@@ -1798,8 +1798,57 @@ bool exb_E_RUN_CALL(parse &s)
     return true;
 }
 
-std::string exb_finalize(parse &s, std::vector<codew> &code)
+std::string exb_finalize(parse &s, std::vector<codew> &code,
+                         bool module_mode)
 {
+    // Whole-program reachability: function blocks reachable from the BASIC
+    // entry block (or every public function in module mode) are retained.
+    // The pass is conservative for indirect/native boundaries: module entry
+    // functions are roots, and a routine already entered from the call graph
+    // remains root-reachable through its callees.
+    std::set<std::string> reachable;
+    std::vector<std::string> roots;
+    if(module_mode)
+    {
+        for(const auto &entry : s.funcs)
+            if(entry.second.defined)
+                roots.push_back(entry.first);
+    }
+    else
+    {
+        for(const auto &callee : s.call_graph[std::string()])
+            roots.push_back(callee);
+    }
+    while(!roots.empty())
+    {
+        auto name = roots.back();
+        roots.pop_back();
+        if(!reachable.insert(name).second)
+            continue;
+        auto calls = s.call_graph.find(name);
+        if(calls != s.call_graph.end())
+            for(const auto &callee : calls->second)
+                roots.push_back(callee);
+    }
+    for(auto &entry : s.funcs)
+    {
+        entry.second.reachable = reachable.count(entry.first) != 0;
+        entry.second.emitted = entry.second.defined && entry.second.reachable;
+        if(!entry.second.emitted)
+            for(auto block = s.blocks.begin(); block != s.blocks.end();)
+            {
+                auto name = s.block_names.find(block->first);
+                if(name != s.block_names.end() && name->second == entry.first)
+                    block = s.blocks.erase(block);
+                else
+                    ++block;
+            }
+    }
+
+    // The call above intentionally runs before full_code() has flattened
+    // function blocks into the main bytecode vector.
+    code = s.full_code();
+
     // Parsing a numeric expression can tentatively enter STR_EXPR.  For
     // example, the '+' after LEN(S$) first looks like concatenation; parser
     // backtracking removes the emitted TSTR bytecode, but semantic actions

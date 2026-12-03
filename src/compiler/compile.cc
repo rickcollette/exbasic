@@ -1404,7 +1404,7 @@ int compiler::compile_file(std::string iname, std::string output_filename,
         s.emit_tok("TOK_END");
         // Resolve FUNC frame markers.
         {
-            auto err = exb_finalize(s, s.full_code());
+            auto err = exb_finalize(s, s.blocks[std::string()], module_object_mode);
             if(err.size())
             {
                 std::cerr << iname << ": " << err << "\n";
@@ -1577,6 +1577,11 @@ int compiler::compile_file(std::string iname, std::string output_filename,
         debug_frame frame;
         frame.routine = function.first;
         frame.size = function.second.frame_size;
+        frame.reachable = function.second.reachable;
+        frame.emitted = function.second.emitted;
+        for(const auto &edge : s.call_graph)
+            if(edge.second.count(function.first))
+                frame.callers.push_back(edge.first.empty() ? "<root>" : edge.first);
         for(const auto &key : function.second.locals)
         {
             auto found = s.vars.find(key);

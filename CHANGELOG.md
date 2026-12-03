@@ -2,6 +2,14 @@
 
 All notable changes to exBASIC are documented here.
 
+## [1.2.3] - 2026-12-03
+
+- Prunes unreachable BASIC FUNC blocks and reports reachable/emitted routine
+  status, callers, fixed startup buffers, and startup heap headroom in memory
+  debug output.
+- Adds `-optimize:<size|speed|headroom>` candidate ranking and a compact
+  successful-candidate table.
+
 ## [1.2.2] - 2026-12-02
 
 - Fixes discarded string-concatenation parses leaving an unreachable 259-byte

@@ -234,6 +234,12 @@ machine code does not need the interpreter routines of the instructions
 it replaces, so in a small program where most of the code is in loops,
 all machine code can be the smallest form.
 
+Use `-optimize:size` for the default linked-size ranking,
+`-optimize:speed` for speed-ranked automatic candidates, or
+`-optimize:headroom` when preserving runtime memory is the priority.
+Successful builds print a candidate table with linked size and available
+headroom; rejected candidates do not print their raw linker overflow errors.
+
 | Program        | Default          | `-native:hot` | `-native:all` | `-no-native` |
 |----------------|------------------|--------------:|--------------:|-------------:|
 | `sieve.bas`    | all, 1434 bytes  |          1570 |          1434 |         1443 |
@@ -474,8 +480,10 @@ for the full memory map.
 
 The most complete measurement is `-memory-report[:file]`; it includes linked
 regions, globals, fixed buffers, per-call frames, temporary pools, configured
-ceilings, reservations, and the `RUN` workspace. The same structured facts
-are stored in `.exdbg.json` with `-g`.
+ceilings, reservations, the `RUN` workspace, the minimum provable startup heap,
+and post-startup free bytes. Reachable routines are identified separately from
+discarded routines. The same structured facts are stored in `.exdbg.json`
+with `-g`, including frame `reachable`, `emitted`, and `callers` fields.
 
 For a quick legacy measurement, compile with `-g` and look at the label file.
 The label `EXB_FREE` is the first heap byte, and `__STARTADDRESS__` is the start address:

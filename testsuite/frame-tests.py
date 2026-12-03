@@ -26,6 +26,10 @@ ENDFUNC
 FUNC Decorate$(S$)
   RETURN "[" + S$ + "]"
 ENDFUNC
+
+FUNC Dead()
+  PRINT "THIS ROUTINE MUST NOT BE EMITTED"
+ENDFUNC
 """
 
     with tempfile.TemporaryDirectory(prefix="exbasic-frame-test-") as temporary:
@@ -52,6 +56,10 @@ ENDFUNC
             if pool["routine"] == "DECORATE"] == [
                 {"routine": "DECORATE", "size": 259}
             ]
+    assert frames["DEAD"]["reachable"] is False
+    assert frames["DEAD"]["emitted"] is False
+    assert frames["AROUND"]["reachable"] is True
+    assert frames["AROUND"]["emitted"] is True
 
 
 if __name__ == "__main__":

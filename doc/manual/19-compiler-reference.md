@@ -87,6 +87,9 @@ compiler with `invalid option '-x', try -h for help`.
 | `-module`              | compile a BASIC module to `.o` plus `.exi`                    |
 | `-module-path:`*path*  | add a folder searched for imported modules                    |
 | `-memory-report[:file]`| print or write the linked memory report                       |
+| `-optimize:size`       | rank automatic candidates by linked-region size               |
+| `-optimize:speed`      | rank automatic candidates by the speed estimate               |
+| `-optimize:headroom`   | rank automatic candidates by post-startup memory headroom      |
 | `-memtop:`*address*    | override the inclusive target memory ceiling                  |
 | `-reserve-top:`*bytes* | reserve bytes immediately below `MEMTOP`                      |
 | `-run-workspace:`*a*`[,`*bytes*`]` | relocate and size the RUN loader workspace       |
@@ -228,6 +231,11 @@ aligned, the size must be at least 256 bytes, and the range must not overlap
 zero page, OS/hardware space, the loaded program, `COMMON`, or reserved
 memory. The same resolved values appear in `-memory-report` and debug JSON.
 
+`-memory-report` also reports fixed startup buffers, the largest reachable
+call frame, a minimum provable startup heap, and post-startup free bytes.
+A `-g` build adds `reachable`, `emitted`, and `callers` fields to each frame
+and lists fixed startup allocations in `known_heap_allocations`.
+
 ### -native:hot, -native:all, -no-native
 Select how much of the program is compiled to 6502 machine code.
 
@@ -237,6 +245,19 @@ Select how much of the program is compiled to 6502 machine code.
 | `-native:hot` | only the code that runs often                              |
 | `-native:all` | all the code that has a machine code version               |
 | `-no-native`  | nothing: the whole program is bytecode                     |
+
+Automatic candidate selection can also be ranked explicitly:
+
+| Option                | Ranking objective                                      |
+|-----------------------|--------------------------------------------------------|
+| `-optimize:size`      | smallest linked-region score                           |
+| `-optimize:speed`     | highest machine-code speed estimate                    |
+| `-optimize:headroom`  | greatest post-startup memory headroom                  |
+
+The default remains linked-size selection. Successful candidates are printed
+as a compact table containing size and headroom. Failed exploratory candidates
+remain suppressed unless no candidate fits; the raw final linker diagnostic
+is reported only after every candidate fails.
 
 Machine code covers the integer code: variables, constants, arithmetic,
 comparisons, `PEEK`/`POKE`, arrays, `INC`/`DEC`, multiplication and
@@ -593,6 +614,14 @@ message can look like:
 Using machine code only for the code that runs often, without extended instructions (3904 bytes instead of 5467).
 Using machine code only where it saves time, without extended instructions (2995 bytes instead of 5071).
 ```
+
+Use `-optimize:size` (the default), `-optimize:speed`, or
+`-optimize:headroom` to change automatic ranking. With size or headroom,
+scores use the linked target regions; with speed, the machine-code estimate
+breaks ties and favors faster native selections. Successful builds print a
+compact candidate table. Raw linker diagnostics from exploratory failures
+are suppressed, while the raw diagnostic for a final all-candidates-failure
+remains available.
 
 Candidate generation happens only when the optimizer is on, the program has
 an exBASIC source and the compiler links (not with `-c`). With `-native:hot`,

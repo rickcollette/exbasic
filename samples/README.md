@@ -14,6 +14,7 @@ Useful development builds include:
 
 ```text
 exbasic -g -memory-report samples/features/bounded-strings.bas
+exbasic -g -optimize:headroom -memory-report samples/features/debug-memory.bas
 exbasic -memtop:$AFFF -reserve-top:1024 samples/features/memory-ceiling.bas
 exbasic -run-workspace:$0500 samples/features/run-chain-first.bas
 ```
@@ -42,7 +43,8 @@ corresponding Atari hardware support.
 - `byref-const.bas` — mutable string references, read-only string parameters,
   and explicitly typed function declarations.
 - `debug-memory.bas` — source spans, typed globals, fixed buffers, frame
-  members, return temporaries, and optimizer selection in debug/memory output.
+  members, caller-owned return temporaries, reachable/discarded routines,
+  startup heap headroom, and optimizer selection in debug/memory output.
 - `io-results.bas` — `OPEN`, `BPUT`, and `CLOSE` status/count results.
 - `large-text.bas` — a 16-bit-length textual buffer beyond the 255-byte
   `STRING` ceiling.

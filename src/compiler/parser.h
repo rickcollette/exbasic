@@ -219,6 +219,8 @@ class parse
         std::set<std::string> reference_locals;
         int line = 0;
         bool defined = false;
+        bool reachable = true;
+        bool emitted = true;
     };
     // Kind of function call being parsed
     enum fcall_kind
