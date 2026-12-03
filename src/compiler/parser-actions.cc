@@ -478,7 +478,29 @@ static bool SMB_E_FOR_VAR(parse &s)
 
 // Checks the size of a DIM: the last value, when constant, must be from 0 to
 // the limit, and emits DIM_CHK that checks it at runtime and adds 1.
-static bool dim_check(parse &s, int max_hi)
+static void record_startup_array(parse &s, VarType type, int element_size,
+                                 int elements, bool known)
+{
+    if(!s.cur_func.empty() || s.var_stk.empty() || !s.var_stk.back().is_varn())
+        return;
+    auto name = s.var_stk.back().get_varname();
+    auto line = unsigned(s.linenum);
+    if(type == VT_ARRAY_WORD && !name.empty() && name.back() == '$')
+        type = VT_ARRAY_STRING;
+    auto existing = std::find_if(
+        s.startup_arrays.begin(), s.startup_arrays.end(),
+        [&](const parse::startup_array &array) {
+            return array.name == name && array.line == line;
+        });
+    if(existing != s.startup_arrays.end())
+        return;
+    s.startup_arrays.push_back(
+        {name, get_vt_name(type), line,
+         known ? unsigned(elements) : 0,
+         known ? unsigned(elements * element_size) : 0, known});
+}
+
+static bool dim_check(parse &s, int max_hi, VarType type, int element_size)
 {
     int max = max_hi * 256 + 255;
     auto &c = *s.code;
@@ -500,6 +522,7 @@ static bool dim_check(parse &s, int max_hi)
     if(cst && (n < 0 || n > max))
         throw parse_error("array size out of range (0 to " + std::to_string(max) + ")",
                           s.pos);
+    record_startup_array(s, type, element_size, n + 1, cst);
     if(cst)
     {
         // Already checked: the number of elements, size + 1, as a constant
@@ -529,12 +552,12 @@ static bool SMB_E_DIM_B(parse &s)
     s.pos = p;
     if(!is_byte)
         return false;
-    return dim_check(s, 0x7F);
+    return dim_check(s, 0x7F, VT_ARRAY_BYTE, 1);
 }
 // Word and string arrays: up to 32768 bytes
-static bool SMB_E_DIM_W(parse &s) { return dim_check(s, 0x3F); }
+static bool SMB_E_DIM_W(parse &s) { return dim_check(s, 0x3F, VT_ARRAY_WORD, 2); }
 // Floating point arrays: up to 5376 * 6 = 32256 bytes
-static bool SMB_E_DIM_F(parse &s) { return dim_check(s, 0x14); }
+static bool SMB_E_DIM_F(parse &s) { return dim_check(s, 0x14, VT_ARRAY_FLOAT, 6); }
 
 static bool dimension_type_follows(parse &s, const std::string &type)
 {
@@ -549,12 +572,14 @@ static bool dimension_type_follows(parse &s, const std::string &type)
 // UWORD arrays use two bytes per element; LONG arrays use four.
 static bool SMB_E_DIM_U(parse &s)
 {
-    return dimension_type_follows(s, "UWORD") && dim_check(s, 0x3F);
+    return dimension_type_follows(s, "UWORD") &&
+           dim_check(s, 0x3F, VT_ARRAY_UWORD, 2);
 }
 
 static bool SMB_E_DIM_L(parse &s)
 {
-    return dimension_type_follows(s, "LONG") && dim_check(s, 0x1F);
+    return dimension_type_follows(s, "LONG") &&
+           dim_check(s, 0x1F, VT_ARRAY_LONG, 4);
 }
 
 static bool array_decl_type(parse &s, const std::string &expected,

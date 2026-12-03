@@ -78,12 +78,14 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     data = json.load(stream)
 assert data["schema_version"] == 1
-assert data["memory"] == {
-    "memtop_inclusive": 0xAFFF,
-    "reserve_top": 256,
-    "effective_exclusive": 0xAF00,
-    "run_workspace": {"start": 0x0500, "size": 256},
-}
+assert data["memory"]["memtop_inclusive"] == 0xAFFF
+assert data["memory"]["reserve_top"] == 256
+assert data["memory"]["effective_exclusive"] == 0xAF00
+assert data["memory"]["run_workspace"] == {"start": 0x0500, "size": 256}
+assert data["memory"]["fixed_startup_buffer_bytes"] == 674
+assert data["memory"]["known_startup_array_bytes"] == 0
+assert data["memory"]["minimum_provable_startup_heap_bytes"] == 522
+assert data["memory"]["unquantified_startup_array_count"] == 0
 for key in ("optimizer", "source_files", "source_lines", "linker_segments",
             "symbols", "address_spans", "frames", "temporary_pools",
             "fixed_buffers", "native_declarations", "modules",

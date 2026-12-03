@@ -1281,6 +1281,7 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     debug_variables.clear();
     debug_frames.clear();
     debug_fixed_buffers.clear();
+    debug_startup_arrays.clear();
     debug_native_declarations.clear();
     int ln = 1;
     if(!reuse_parse)
@@ -1657,6 +1658,9 @@ int compiler::compile_file(std::string iname, std::string output_filename,
             decl.parameter_types.push_back(get_vt_name(param.type));
         debug_native_declarations.push_back(decl);
     }
+    for(const auto &array : s.startup_arrays)
+        debug_startup_arrays.push_back({array.name, array.type, array.line,
+                                        array.elements, array.bytes, array.known});
     for(const auto &buffer : s.bounded_buffers)
     {
         if(frame_locals.count(buffer.first) || external_keys.count(buffer.first))

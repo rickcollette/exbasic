@@ -173,7 +173,17 @@ class parse
         VarType type = VT_STRING;
         unsigned capacity = 0;
     };
+    struct startup_array
+    {
+        std::string name;
+        std::string type;
+        unsigned line = 0;
+        unsigned elements = 0;
+        unsigned bytes = 0;
+        bool known = false;
+    };
     std::map<std::string, bounded_buffer> bounded_buffers;
+    std::vector<startup_array> startup_arrays;
     int bounded_assignment_capacity = -1;
     size_t bounded_assignment_expr_start = 0;
     std::string bounded_assignment_name;

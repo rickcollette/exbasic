@@ -231,10 +231,18 @@ aligned, the size must be at least 256 bytes, and the range must not overlap
 zero page, OS/hardware space, the loaded program, `COMMON`, or reserved
 memory. The same resolved values appear in `-memory-report` and debug JSON.
 
-`-memory-report` also reports fixed startup buffers, the largest reachable
-call frame, a minimum provable startup heap, and post-startup free bytes.
-A `-g` build adds `reachable`, `emitted`, and `callers` fields to each frame
-and lists fixed startup allocations in `known_heap_allocations`.
+`-memory-report` reports fixed buffers separately from linked storage, plus
+constant-bound global `DIM` arrays, the largest reachable call frame, a minimum
+provable startup heap, and post-startup free bytes. The startup-heap estimate
+includes known global array allocations and the largest reachable frame; fixed
+buffers are already counted in linked storage. Global arrays whose bounds are
+not constant are listed as unquantified and excluded from the estimate.
+
+A `-g` build adds `reachable`, `emitted`, and `callers` fields to each frame.
+Its `memory` object contains fixed-buffer and known-array byte totals, the
+minimum startup heap, post-startup free bytes, and the count of unquantified
+arrays. Fixed buffers and known global arrays are listed in
+`known_heap_allocations`; unresolved arrays are listed separately.
 
 ### -native:hot, -native:all, -no-native
 Select how much of the program is compiled to 6502 machine code.

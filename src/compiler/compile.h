@@ -78,6 +78,15 @@ class compiler
         int capacity = 0;
         int size = 0;
     };
+    struct debug_startup_array
+    {
+        std::string name;
+        std::string type;
+        unsigned line = 0;
+        unsigned elements = 0;
+        unsigned bytes = 0;
+        bool known = false;
+    };
     struct debug_native_declaration
     {
         std::string name;
@@ -120,6 +129,7 @@ class compiler
     std::vector<debug_variable> debug_variables;
     std::vector<debug_frame> debug_frames;
     std::vector<debug_fixed_buffer> debug_fixed_buffers;
+    std::vector<debug_startup_array> debug_startup_arrays;
     std::vector<debug_native_declaration> debug_native_declarations;
     std::vector<debug_module> debug_modules;
 

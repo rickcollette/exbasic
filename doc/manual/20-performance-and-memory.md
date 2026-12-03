@@ -479,11 +479,15 @@ for the full memory map.
 ### Measuring memory
 
 The most complete measurement is `-memory-report[:file]`; it includes linked
-regions, globals, fixed buffers, per-call frames, temporary pools, configured
-ceilings, reservations, the `RUN` workspace, the minimum provable startup heap,
-and post-startup free bytes. Reachable routines are identified separately from
-discarded routines. The same structured facts are stored in `.exdbg.json`
-with `-g`, including frame `reachable`, `emitted`, and `callers` fields.
+regions, globals, fixed buffers, constant-bound global arrays, per-call
+frames, temporary pools, configured ceilings, reservations, the `RUN`
+workspace, the minimum provable startup heap, and post-startup free bytes.
+Fixed buffers are already part of linked storage; the startup-heap estimate
+adds known global array allocations and the largest reachable frame. Global
+arrays with nonconstant bounds are listed as unquantified and excluded from
+the estimate. Reachable routines are identified separately from discarded
+routines. The same structured facts are stored in `.exdbg.json` with `-g`,
+including frame `reachable`, `emitted`, and `callers` fields.
 
 For a quick legacy measurement, compile with `-g` and look at the label file.
 The label `EXB_FREE` is the first heap byte, and `__STARTADDRESS__` is the start address:

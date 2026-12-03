@@ -259,6 +259,47 @@ static std::string json_escape(const std::string &value)
     return result;
 }
 
+struct startup_memory_info
+{
+    uint64_t fixed_buffer_bytes = 0;
+    uint64_t known_array_bytes = 0;
+    uint64_t largest_reachable_frame = 0;
+    uint64_t minimum_startup_heap = 0;
+    uint64_t linked_storage = 0;
+    int64_t post_startup_free = 0;
+    size_t unresolved_arrays = 0;
+};
+
+static startup_memory_info estimate_startup_memory(const compiler &comp,
+                                                   const std::vector<long> &score,
+                                                   uint32_t memtop,
+                                                   uint32_t reserve_top)
+{
+    startup_memory_info info;
+    for(const auto &buffer : comp.debug_fixed_buffers)
+        info.fixed_buffer_bytes += buffer.size;
+    for(const auto &array : comp.debug_startup_arrays)
+    {
+        if(array.known)
+            info.known_array_bytes += array.bytes;
+        else
+            ++info.unresolved_arrays;
+    }
+    for(const auto &frame : comp.debug_frames)
+        if(frame.reachable)
+            info.largest_reachable_frame =
+                std::max<uint64_t>(info.largest_reachable_frame, frame.size);
+    info.minimum_startup_heap = info.known_array_bytes + info.largest_reachable_frame;
+    for(long used : score)
+        if(used > 0)
+            info.linked_storage += uint64_t(used);
+    auto effective_top = uint64_t(memtop) + 1 - reserve_top;
+    info.post_startup_free = int64_t(effective_top) -
+                             int64_t(info.linked_storage) -
+                             int64_t(info.minimum_startup_heap);
+    return info;
+}
+
 static void write_debug_json(const std::string &name, const compiler &comp,
                              const target &tgt, const std::string &target_name,
                              const std::string &map_name, const std::string &label_name,
@@ -271,6 +312,7 @@ static void write_debug_json(const std::string &name, const compiler &comp,
         throw std::runtime_error("can't create debug data file '" + name + "'");
     auto segments = read_segment_map(map_name);
     auto labels = read_label_file(label_name);
+    auto startup = estimate_startup_memory(comp, score, memtop, reserve_top);
     out << "{\n  \"schema_version\": 1,\n"
         << "  \"compiler_abi\": 1,\n"
         << "  \"native_abi_version\": 1,\n"
@@ -290,6 +332,13 @@ static void write_debug_json(const std::string &name, const compiler &comp,
     out << "]},\n  \"memory\": {\"memtop_inclusive\": " << memtop
         << ", \"reserve_top\": " << reserve_top
         << ", \"effective_exclusive\": " << (memtop + 1 - reserve_top)
+        << ", \"fixed_startup_buffer_bytes\": " << startup.fixed_buffer_bytes
+        << ", \"known_startup_array_bytes\": " << startup.known_array_bytes
+        << ", \"largest_reachable_frame_bytes\": " << startup.largest_reachable_frame
+        << ", \"minimum_provable_startup_heap_bytes\": "
+        << startup.minimum_startup_heap
+        << ", \"post_startup_free_bytes\": " << startup.post_startup_free
+        << ", \"unquantified_startup_array_count\": " << startup.unresolved_arrays
         << ", \"run_workspace\": {\"start\": " << run_workspace
         << ", \"size\": " << run_workspace_size << "}},\n";
 
@@ -460,6 +509,26 @@ static void write_debug_json(const std::string &name, const compiler &comp,
             << json_escape(buffer.scope) << "\", \"capacity\": " << buffer.capacity
             << ", \"bytes\": " << buffer.size << ", \"startup\": true}";
     }
+    for(const auto &array : comp.debug_startup_arrays)
+        if(array.known)
+        {
+            if(heap_comma) out << ", ";
+            heap_comma = true;
+            out << "{\"kind\": \"dynamic_array\", \"name\": \""
+                << json_escape(array.name) << "\", \"type\": \""
+                << json_escape(array.type) << "\", \"elements\": " << array.elements
+                << ", \"bytes\": " << array.bytes << ", \"startup\": true}";
+        }
+    out << "],\n  \"unquantified_startup_arrays\": [";
+    bool unresolved_comma = false;
+    for(const auto &array : comp.debug_startup_arrays)
+        if(!array.known)
+        {
+            if(unresolved_comma) out << ", ";
+            unresolved_comma = true;
+            out << "{\"name\": \"" << json_escape(array.name) << "\", \"type\": \""
+                << json_escape(array.type) << "\", \"source_line\": " << array.line << "}";
+        }
     out << "]\n}\n";
 }
 
@@ -468,6 +537,7 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
                                 uint32_t reserve_top, uint32_t run_workspace,
                                 uint32_t run_workspace_size)
 {
+    auto startup = estimate_startup_memory(comp, score, memtop, reserve_top);
     out << "exBASIC memory report\n"
         << "  MEMTOP: $" << std::hex << std::uppercase << memtop << std::dec
         << " (inclusive)\n"
@@ -486,31 +556,33 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
     for(const auto &variable : comp.debug_variables)
         if(variable.scope == "global")
             global_bytes += variable.size;
-    uint32_t fixed_bytes = 0;
-    for(const auto &buffer : comp.debug_fixed_buffers)
-        fixed_bytes += buffer.size;
     out << "  Global descriptors/scalars: " << global_bytes << " bytes\n"
-        << "  Fixed buffers: " << fixed_bytes << " bytes\n";
+        << "  Fixed buffers: " << startup.fixed_buffer_bytes << " bytes\n";
     for(const auto &buffer : comp.debug_fixed_buffers)
         out << "    " << buffer.scope << "." << buffer.name << " (" << buffer.type
             << ", capacity " << buffer.capacity << "): " << buffer.size << " bytes\n";
-    uint32_t largest_frame = 0;
-    for(const auto &frame : comp.debug_frames)
-        if(frame.reachable)
-            largest_frame = std::max<uint32_t>(largest_frame, frame.size);
-    uint32_t minimum_startup_heap = fixed_bytes + largest_frame;
-    uint32_t effective_top = memtop + 1 - reserve_top;
-    uint32_t linked_storage = 0;
-    for(long used : score)
-        if(used > 0)
-            linked_storage += uint32_t(used);
-    out << "  Minimum provable startup heap: " << minimum_startup_heap
-        << " bytes (fixed buffers " << fixed_bytes
-        << " + active frame " << largest_frame << ")\n";
-    if(linked_storage + minimum_startup_heap <= effective_top)
-        out << "  Post-startup free: "
-            << (effective_top - linked_storage - minimum_startup_heap)
-            << " bytes\n";
+    out << "  Known startup arrays: " << startup.known_array_bytes << " bytes\n";
+    for(const auto &array : comp.debug_startup_arrays)
+        if(array.known)
+            out << "    " << array.name << " (" << array.type << ", "
+                << array.elements << " elements): " << array.bytes << " bytes\n";
+    if(startup.unresolved_arrays)
+    {
+        out << "  Unquantified startup arrays: " << startup.unresolved_arrays << "\n";
+        for(const auto &array : comp.debug_startup_arrays)
+            if(!array.known)
+                out << "    " << array.name << " (" << array.type << ", line "
+                    << array.line << ")\n";
+    }
+    out << "  Fixed buffers are included in linked storage, not startup heap.\n"
+        << "  Minimum provable startup heap: " << startup.minimum_startup_heap
+        << " bytes (known arrays " << startup.known_array_bytes
+        << " + active frame " << startup.largest_reachable_frame << ")\n";
+    if(startup.post_startup_free >= 0)
+        out << (startup.unresolved_arrays ? "  Known post-startup free (excluding "
+                                                 "unquantified arrays): "
+                                           : "  Post-startup free: ")
+            << startup.post_startup_free << " bytes\n";
     else
         out << "  Post-startup free: 0 bytes (startup requirement exceeds ceiling)\n";
     out << "  Per-call frames:\n";
@@ -1127,15 +1199,9 @@ int main(int argc, char **argv)
                 for(long value : score[i])
                     if(value > 0)
                         used += value;
-                long fixed_bytes = 0;
-                for(const auto &buffer : comp.debug_fixed_buffers)
-                    fixed_bytes += buffer.size;
-                long largest_frame = 0;
-                for(const auto &frame : comp.debug_frames)
-                    if(frame.reachable)
-                        largest_frame = std::max<long>(largest_frame, frame.size);
-                candidate_headroom[i] = long(effective_top) - used -
-                                        fixed_bytes - largest_frame;
+                auto startup = estimate_startup_memory(comp, score[i], resolved_memtop,
+                                                       resolved_reserve_top);
+                candidate_headroom[i] = startup.post_startup_free;
             }
             if(linked[i])
             {
