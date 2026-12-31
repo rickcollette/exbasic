@@ -691,7 +691,7 @@ of a module that must work in a cartridge go in `BSS` or `DATA`.
 variables (default $2000).
 
 With `-g`, the label file lists every symbol with its address, one per
-line, like `al 002060 .EXB_VARS`.  Use it to find where things are:
+line, like `al 0022D8 .EXB_VARS`.  Use it to find where things are:
 
 ```sh
 exbasic -g game.bas
@@ -709,14 +709,14 @@ blocks follow one another in this order:
 | ------------------- | ------------------------------------------------------------------ |
 | `LDCHK`             | The load-time memory check, at $80 to $CB, run by DOS before the rest is loaded (see below) |
 | `JUMPTAB`           | Table of the interpreter instructions used (2 bytes each)          |
-| `HEAP`              | The variables, in the same page as the jump table when they fit     |
 | `RUNTIME`           | The interpreter routines used by the program                       |
 | `DATA`              | `DATA` arrays, DLI routines and interpreter data                   |
 | `BYTECODE`          | The compiled program (bytecode and machine code)                   |
+| `BUFINIT`           | Addresses and capacities of the declared `STRING(n)`, `TEXT(n)` and `BLOB(n)` buffers |
 | `CODE`              | Code of linked assembly modules                                    |
 | `ALIGNDATA`         | Page aligned data of assembly modules                              |
 | `BSS`               | P/M state and runtime bookkeeping                                  |
-| `HEAPA`             | The variables, when they don't fit after the jump table            |
+| `HEAPA`             | The variables and the declared buffers, also of the modules        |
 | `EXB_FREE`          | Start of the free memory                                           |
 
 Variables use relocatable addresses: `WORD`, `UWORD`, strings and array
@@ -724,6 +724,9 @@ descriptors use 2 bytes, `LONG` uses 4 bytes, and floating-point variables
 use 6 bytes. Declared bounded buffers are fixed linked storage, globally or
 inside their function frame. Globals are limited
 by the linked target regions rather than a page-relative 512-byte table.
+
+The variables and buffers are cleared at start and by `CLR`, so they are not
+stored in the file: a `BLOB(8000)` does not make the program file longer.
 
 Above `EXB_FREE` the memory is used while the program runs:
 
@@ -740,16 +743,28 @@ excerpt:
 
 ```
 al 002000 .__JUMPTAB_RUN__
-al 002060 .EXB_VARS
-al 002064 .__RUNTIME_RUN__
-al 0024AF .__BYTECODE_RUN__
-al 00250F .EXB_FREE
+al 002020 .__RUNTIME_RUN__
+al 0022AB .__BYTECODE_RUN__
+al 0022D8 .EXB_VARS
+al 0022DC .EXB_FREE
 ```
 
-The program, with its runtime, uses $2000 to $250E: about 1.3 KB.
+The program, with its runtime, uses $2000 to $22DB: about 730 bytes.
 
 The effective ceiling is the smaller of the machine's current OS `MEMTOP`
-and the configured target `MEMTOP`, less `reserve-top`. The program must end below $BC20, the bottom of the `GRAPHICS 0` screen
+and the configured target `MEMTOP`, less `reserve-top`. exBASIC stores it in
+`MEMTOP` at start and after each `GRAPHICS`, and gives the OS its own value
+back when the program ends or loads another one with `RUN`.
+
+If a `FUNC` that has private variables or parameters opens a graphics mode or
+P/M graphics (directly or in a function that it calls), the frames start
+lower in memory in the whole program: below the largest screen and P/M area
+opened in that way, or below a `GRAPHICS 8` screen if the mode is not a
+constant. The memory between the frames and the screen can't be used for the
+frames, but the arrays can still use it when no function is active. Open the
+screen in the main code, or in a function without variables, to avoid this.
+
+The program must end below $BC20, the bottom of the `GRAPHICS 0` screen
 on a 48 KB machine, or the linker reports an error.  On a machine with
 48 KB or more and no cartridge, MEMTOP is $BC1F in `GRAPHICS 0`, so the
 free memory is roughly $BC20 - `EXB_FREE` bytes. A `GRAPHICS 8` screen
@@ -761,7 +776,7 @@ higher start address, for example `-S:$2800`.
 
 The first block of the file is a check that DOS runs (through INITAD,
 738-739) before it loads the rest: if MEMLO is above the start address, or
-`EXB_FREE` is above MEMTOP + 1, it prints `ERROR- 19` and goes
+`EXB_FREE` is not below MEMTOP, it prints `ERROR- 19` and goes
 back to DOS, before anything is overwritten (see [Appendix
 B](B-error-messages.md#error-19-not-loaded)).  The check is in page zero,
 where the interpreter loop is loaded next.  A linker configuration of your
@@ -775,14 +790,15 @@ the address $A000 to $BFFF:
 
 | Address         | Contents                                                           |
 | --------------- | ------------------------------------------------------------------ |
-| $A000           | `JUMPTAB`, `RUNTIME`, `BYTECODE`, `CODE`, `ALIGNDATA`              |
+| $A000           | `JUMPTAB`, `RUNTIME`, `BYTECODE`, `BUFINIT`, `CODE`, `ALIGNDATA`   |
 | (in ROM)        | A copy of the interpreter loop and of the `DATA` segment           |
 | $BFFA to $BFFF  | Cartridge header (start address and flags)                         |
-| $2000 (RAM)     | `HEAP` and `HEAPA` (variables), `DATA` (copied from ROM at start), `BSS` |
+| $2000 (RAM)     | `DATA` (copied from ROM at start), `BSS`, `HEAPA` (variables and buffers) |
 | `EXB_FREE`      | Free memory for arrays and strings, up to MEMTOP                   |
 
 With the cartridge inserted, RAM ends at $9FFF, so MEMTOP is about $9C1F
-in `GRAPHICS 0`.  The RAM start can be moved with `-S:`.  The cartridge
+in `GRAPHICS 0`. If the computer does not have enough memory for the
+variables, the cartridge prints `ERROR- 2` and goes to DOS.  The RAM start can be moved with `-S:`.  The cartridge
 flags byte (default 5: boot the disk first, then start the cartridge) can
 be changed with `-DL:__CARTFLAGS__=4`, which starts without booting the
 disk.

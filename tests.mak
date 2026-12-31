@@ -103,8 +103,9 @@ altirra-test: $(EXBASIC_HOST)
 	    python testsuite/altirra-tests.py
 
 # Command line, files written and reports of the compiler
-build/cli-tests.stamp: testsuite/cli-tests.py $(EXBASIC_HOST) $(COMPILER_TARGET) | build
-	$(Q)$(PYTHON) $< $(EXBASIC_HOST) build/compiler
+build/cli-tests.stamp: testsuite/cli-tests.py $(EXBASIC_HOST) $(EXBPROF) \
+        $(COMPILER_TARGET) | build
+	$(Q)$(PYTHON) $< $(EXBASIC_HOST) build/compiler $(EXBPROF)
 	@touch $@
 
 # Random programs, compared with a model and with the unoptimized code

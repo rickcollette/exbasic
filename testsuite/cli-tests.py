@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 COMPILER = pathlib.Path(sys.argv[1]).resolve()
 ENV = dict(os.environ, EXBASIC_HOME=str(pathlib.Path(sys.argv[2]).resolve()))
+SIMULATOR = pathlib.Path(sys.argv[3]).resolve()
 MARK = "; written by the user\n"
 
 
@@ -84,6 +85,56 @@ def test_link_error(root):
     out = build(root, "solo.bas", fails="NOWHERE")
     assert "Remedies" not in out, out
     build(root, "-no-native", "solo.bas", fails="NOWHERE")
+
+
+def output(root, program):
+    """Runs a program in the simulator, returns the text it prints"""
+    program = root / program
+    r = subprocess.run([str(SIMULATOR), "-d", str(root), str(program),
+                        str(program.with_suffix(".lbl"))], text=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    assert "cycles (" in r.stdout, r.stdout
+    text = r.stdout.split("cycles (")[0].rstrip().split("\n")[:-1]
+    return [line for line in text if line and not line.startswith("SCREEN:")]
+
+
+def test_memory_limits(root):
+    """The options limit the memory after opening the screen, the next
+    program gets the limit of the OS again"""
+    (root / "first.bas").write_text(
+        "PRINT DPEEK(741)\nGRAPHICS 8\nPRINT DPEEK(741)\nGRAPHICS 0\n"
+        "PRINT DPEEK(741)\nRUN \"D:SECOND.XEX\"\n")
+    (root / "second.bas").write_text("PRINT DPEEK(741)\n")
+    build(root, "-o", "SECOND.XEX", "second.bas")
+    os_top, os_gr8 = 0xBC1F - 65536, 0xC000 - 8113 - 65536
+    # The reserved memory is below the limit of the OS
+    build(root, "-g", "-reserve-top:256", "first.bas")
+    assert output(root, "first.xex") == [
+        str(os_top - 256), str(os_gr8 - 256), str(os_top - 256), str(os_top)]
+    # MEMTOP is exclusive in the program and the option gives the last address
+    build(root, "-g", "-memtop:0x8FFF", "first.bas")
+    assert output(root, "first.xex") == [str(0x9000 - 65536)] * 3 + [str(os_top)]
+
+
+def test_module_variables(root):
+    """CLR and the start clear the variables of the modules, also the strings"""
+    (root / "Box.bas").write_text(
+        "MODULE Box\nPUBLIC DIM Count AS WORD\nPUBLIC DIM Label AS STRING(8)\n"
+        "PUBLIC FUNC Fill()\n  Count = 5\n  Label = \"READY\"\nENDFUNC\n"
+        "PUBLIC FUNC Wipe()\n  CLR\nENDFUNC\n"
+        "PUBLIC FUNC Screen(N AS WORD) AS WORD\n  GRAPHICS 8+16\n"
+        "  RETURN N + 1\nENDFUNC\nENDMODULE\n")
+    (root / "main.bas").write_text(
+        "IMPORT Box AS B\nN = 1\nB.Fill()\nPRINT B.Count; B.Label; N\nCLR\n"
+        "PRINT B.Count; \"[\"; B.Label; \"]\"; N\n"
+        "B.Fill()\nN = 2\nPRINT B.Count; B.Label; N\nB.Wipe()\n"
+        "PRINT B.Count; \"[\"; B.Label; \"]\"; N\n"
+        "B.Fill()\nPRINT B.Label\nPRINT B.Screen(41)\n")
+    build(root, "-module", "Box.bas")
+    for mode in ("-no-native", "-native:all"):
+        build(root, "-g", mode, "main.bas")
+        lines = output(root, "main.xex")
+        assert lines == ["5READY1", "0[]0", "5READY2", "0[]0", "READY", "42"], lines
 
 
 def run(test):

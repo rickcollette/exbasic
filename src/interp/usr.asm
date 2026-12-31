@@ -27,7 +27,8 @@
 ; USR - call user assembly routine
 ; --------------------------------
 
-        .import         pushAX, stack_l, stack_h
+        .import         pushAX, stack_l, stack_h, err_stack
+        .importzp       CALL_STACK_MIN
         .importzp       next_instruction, sptr, tmp1
 
         .segment        "RUNTIME"
@@ -36,8 +37,15 @@
         pha
         txa
         pha
+        ; Keep room in the CPU stack for the OS and interrupts
+        tsx
+        cpx     #CALL_STACK_MIN
+        bcc     usr_overflow
         jmp     next_instruction
 .endproc
+
+usr_overflow:
+        jmp     err_stack
 
 .proc   EXE_USR_ADDR
         ; Keep the USR address in the interpreter stack, so a parameter can
@@ -46,6 +54,9 @@
         ; Store our return address into the CPU stack. This should be pushed
         ; to the stack *before* the arguments, so it needs to be a special
         ; token.
+        tsx
+        cpx     #CALL_STACK_MIN
+        bcc     usr_overflow
         jsr     next_instruction
         jmp     next_instruction
 .endproc

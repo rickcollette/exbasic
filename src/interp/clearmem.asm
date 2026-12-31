@@ -27,12 +27,13 @@
 ; Clear Memory
 ; ------------
 
-        .export         clear_data, alloc_array, mem_set, mem_set_0, frame_ptr
+        .export         start_memory, set_memtop, os_memtop, frame_top
+        .export         clear_data, alloc_array, mem_set, mem_set_0
         .import         err_nomem
         .export         CLEAR_DATA
-        .exportzp       saved_cpu_stack, heap_top
+        .exportzp       saved_cpu_stack, heap_top, frame_ptr
 
-        .import         putc, EXB_VARS, EXB_VARS_END, EXB_FREE
+        .import         __HEAPA_RUN__, __HEAPA_SIZE__, EXB_FREE
         .import         __EXB_MEMTOP__, __EXB_RESERVE_TOP__
         .importzp       tmp1, array_ptr, move_dest
 
@@ -53,55 +54,75 @@ saved_cpu_stack:
         ; set by PMGRAPHICS to protect the P/M graphics area.
 heap_top:
         .res    1
-
-        .data
-; Frames grow downward from the same effective ceiling used by the heap.
+        ; FUNC frames grow down from frame_top to frame_ptr, over the heap.
+        ; No frame is active when both are the same.
 frame_ptr:
-        .word   0
+        .res    2
+
+        .bss
+frame_top:
+        .res    2
+        ; MEMTOP as set by the OS, restored at exit
+os_memtop:
+        .res    2
+
+        ; The variables, also of the modules: cleared at start and by CLR
+        .segment        "HEAPA": absolute
 
 ;----------------------------------------------------------
 ; Following routines are part of the runtime
         .segment        "RUNTIME"
 
-        ; Clears data pointers before starting the interpreter
-.proc   clear_data
-        ; MEMTOP is an exclusive OS ceiling.  The target/CLI value is an
-        ; inclusive Atari address, so convert it here and keep the smaller
-        ; of the configured ceiling and the machine's actual MEMTOP.  All
-        ; existing users of MEMTOP (FRE, arrays, graphics and RUN) then see
-        ; the same honest amount of available RAM.
-configured_top = __EXB_MEMTOP__ + 1 - __EXB_RESERVE_TOP__
-        lda     MEMTOP+1
-        cmp     #>configured_top
-        bcc     actual_top_is_lower
-        bne     use_configured_top
-        lda     MEMTOP
-        cmp     #<configured_top
-        bcc     actual_top_is_lower
-use_configured_top:
-        lda     #<configured_top
+        ; Takes the MEMTOP set by the OS, at start and after opening the
+        ; screen, and lowers it to the limit of the program: all the users of
+        ; MEMTOP (FRE, arrays, frames, P/M graphics and RUN) see the same
+        ; memory.  MEMTOP is an exclusive limit, __EXB_MEMTOP__ is the last
+        ; address.  Returns the limit in A (low) and Y (high).
+.proc   set_memtop
+configured_top = __EXB_MEMTOP__ + 1
+        ldx     MEMTOP
+        stx     os_memtop
+        ldy     MEMTOP+1
+        sty     os_memtop+1
+        cpx     #<configured_top
+        tya
+        sbc     #>configured_top
+        bcc     lower
+        ldx     #<configured_top
+        ldy     #>configured_top
+lower:  txa
+        sec
+        sbc     #<__EXB_RESERVE_TOP__
         sta     MEMTOP
-        lda     #>configured_top
+        tax
+        tya
+        sbc     #>__EXB_RESERVE_TOP__
         sta     MEMTOP+1
-actual_top_is_lower:
-        lda     MEMTOP
-        sta     frame_ptr
-        lda     MEMTOP+1
-        sta     frame_ptr+1
-        ; Clear the variables, "allocating" them
-        lda     #<EXB_VARS
-        sta     array_ptr
-        lda     #>EXB_VARS
-        sta     array_ptr+1
-        lda     #<(EXB_VARS_END - EXB_VARS)
-        ldx     #>(EXB_VARS_END - EXB_VARS)
-        jsr     alloc_array
-        ; Arrays and strings are allocated from the end of the program
-        lda     #<EXB_FREE
-        sta     array_ptr
-        lda     #>EXB_FREE
-        sta     array_ptr+1
+        tay
+        txa
         rts
+.endproc
+
+        ; Prepares the memory at the start of the program
+start_memory:
+        jsr     set_memtop
+        sta     frame_ptr
+        sta     frame_top
+        sty     frame_ptr+1
+        sty     frame_top+1
+        ; Fall through
+
+        ; Clears all the variables and frees the arrays and strings.  Active
+        ; frames are kept, so CLR can be used in a FUNC.
+.proc   clear_data
+        ; Clear the variables, "allocating" them: EXB_FREE is at the end
+        lda     #<__HEAPA_RUN__
+        sta     array_ptr
+        lda     #>__HEAPA_RUN__
+        sta     array_ptr+1
+        lda     #<(EXB_FREE - __HEAPA_RUN__)
+        ldx     #>(EXB_FREE - __HEAPA_RUN__)
+        ; Fall through
 .endproc
 
         ; Allocate space for a new array AX = SIZE
@@ -118,7 +139,6 @@ actual_top_is_lower:
         clc
         adc     alloc_size
         sta     array_ptr
-        tay
 
         lda     array_ptr+1
         sta     move_dest+1
@@ -126,26 +146,20 @@ actual_top_is_lower:
         sta     array_ptr+1
         bcs     nomem
 
-        cpy     MEMTOP
+        ; Must end below MEMTOP, the same rule as the check at load
+        lda     array_ptr
+        cmp     MEMTOP
+        lda     array_ptr+1
         sbc     MEMTOP+1
         bcs     nomem
 
-        ; The heap grows upward while call frames grow downward.
-        lda     array_ptr
-        cmp     frame_ptr
-        lda     array_ptr+1
-        sbc     frame_ptr+1
-        bcs     nomem
-
-        ; Must also end before the P/M graphics area (page in heap_top)
-        lda     heap_top
-        beq     ok
-        cmp     array_ptr+1
+        ; and below the FUNC frames and the P/M graphics area
+        lda     frame_ptr
+        cmp     array_ptr
+        lda     frame_ptr+1
+        sbc     array_ptr+1
         bcc     nomem
-        bne     ok
-        lda     array_ptr
-        bne     nomem
-ok:
+
         ; Tell the OS where the program memory ends, so opening a graphics
         ; mode can't put the screen over the arrays (it gives error 147).
         lda     array_ptr

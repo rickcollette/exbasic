@@ -74,12 +74,10 @@ break:  jmp     err_break
 call_overflow:
         jmp     err_stack
 
-        .export EXE_END
-.proc   EXE_END ; EXIT from interpreter
-        .importzp saved_cpu_stack
+        ; Closes the I/O channels 1 to 7 and turns the sound off
+        .export io_reset
+.proc   io_reset
         .import SOUND_OFF
-        ; Close the I/O channels 1 to 7 and turn the sound off, as the
-        ; program can't do it any more.
         ldx     #$70
 :       lda     #CLOSE
         sta     ICCOM, x
@@ -89,7 +87,23 @@ call_overflow:
         sbc     #$10
         tax
         bne     :-
-        jsr     SOUND_OFF
+        jmp     SOUND_OFF
+.endproc
+
+        .export EXE_END
+.proc   EXE_END ; EXIT from interpreter
+        .importzp saved_cpu_stack
+        .import os_memtop
+        ; Disable the display list interrupts, the handlers can be
+        ; overwritten after the program ends.
+        lda     #$40
+        sta     NMIEN
+        jsr     io_reset
+        ; Give the OS its limit of the memory again
+        lda     os_memtop
+        sta     MEMTOP
+        lda     os_memtop+1
+        sta     MEMTOP+1
         ldx     saved_cpu_stack
         txs
         rts

@@ -1,0 +1,8 @@
+Name: The simulator reads the disk directory
+Test: run
+Output:
+1
+[  DIRTEST1QQQ 002]
+[  DIRTEST2QQQ 001]
+[707 FREE SECTORS]
+136

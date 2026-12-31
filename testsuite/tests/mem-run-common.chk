@@ -1,0 +1,6 @@
+Name: RUN and COMMON protect the saved values
+Test: run
+Program: run/bufcmn2.bas
+Output:
+RUNNING
+FIRST/ABCD/THIRD/1234/4

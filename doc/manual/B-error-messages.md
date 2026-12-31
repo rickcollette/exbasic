@@ -635,7 +635,7 @@ drivers are not overwritten.  The check fails when:
 - the DOS ends above the program's start: MEMLO (743, 744) is higher
   than the start address, $2000 unless compiled with `-S:`.  This happens
   with a DOS that uses a lot of memory, or with many drivers loaded;
-- the program ends above MEMTOP (741, 742), for example when the BASIC
+- the program does not end below MEMTOP (741, 742), for example when the BASIC
   cartridge is on and the program is longer than about 30 KB.
 
 In the first case, compile with a higher start address, for example
@@ -658,7 +658,7 @@ message keeps the error code small: about 75 bytes for all the errors.
 |-------:|-------|-------|
 | 2 | Out of memory | `DIM`, the first assignment of a string, a hidden string for `+` or `PMGRAPHICS` needs more memory than is free |
 | 9 | Bad DIM size | `DIM` with a size computed at run time that is out of range, for example negative |
-| 10 | Stack overflow | recursion too deep (about 95 nested calls), too many nested `FOR` loops, or an expression too deep for the value stacks |
+| 10 | Stack overflow | recursion too deep (about 95 nested calls), too many nested `FOR` loops, `USR` with many arguments in a deep recursion, or an expression too deep for the value stacks |
 | 11 | Division by zero | a division or `MOD` by zero, with integers or floating point |
 | 19 | Not loaded | the program does not fit in memory: printed by the load check, before the program starts (see [Error 19: not loaded](#error-19-not-loaded)) |
 | 128 | Break | the user pressed the BREAK key |

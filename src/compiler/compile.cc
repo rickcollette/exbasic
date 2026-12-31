@@ -528,6 +528,7 @@ struct module_info
     std::string name, target, source, object_hash, source_hash;
     std::set<std::string> public_names;
     std::vector<std::string> signatures, dependencies;
+    compiler::startup_needs needs;
 };
 
 static std::string trim_copy(const std::string &s)
@@ -655,6 +656,14 @@ static std::vector<std::string> json_string_array(const std::string &json,
     return out;
 }
 
+// Returns 0 if the field is missing, as in the interfaces of old versions
+static unsigned json_number_field(const std::string &json, const std::string &field)
+{
+    auto p = json.find("\"" + field + "\": ");
+    return p == json.npos ? 0 : unsigned(std::strtoul(json.c_str() + p + field.size() + 4,
+                                                      nullptr, 10));
+}
+
 static std::string read_interface(const std::string &name, module_info &info)
 {
     std::ifstream in(name, std::ios::binary);
@@ -671,6 +680,9 @@ static std::string read_interface(const std::string &name, module_info &info)
     info.source_hash = json_string_field(json, "source_hash");
     info.signatures = json_string_array(json, "signatures");
     info.dependencies = json_string_array(json, "dependencies");
+    info.needs.fp = json_number_field(json, "uses_fp") != 0;
+    info.needs.screen_gap = json_number_field(json, "screen_gap");
+    info.needs.pm_pages = json_number_field(json, "pm_pages");
     for(auto &member : json_string_array(json, "public"))
         info.public_names.insert(to_upper(member));
     if(info.name.empty() || info.source.empty() || info.object_hash.empty())
@@ -1071,6 +1083,15 @@ static std::string prescan_imported_funcs(parse &s,
     return std::string();
 }
 
+// Calls a runtime routine before the first statement
+static void insert_startup_call(std::vector<codew> &code, const std::string &routine)
+{
+    const std::vector<codew> call = {codew::ctok("TOK_NUM", 0), codew::cword(routine, 0),
+                                     codew::ctok("TOK_USR_ADDR", 0),
+                                     codew::ctok("TOK_USR_CALL", 0)};
+    code.insert(code.begin(), call.begin(), call.end());
+}
+
 bool compiler::has_parsed_program(const std::string &input_filename) const
 {
     return parsed_program && parsed_program_input == input_filename;
@@ -1155,8 +1176,10 @@ static std::string expand_modules(std::vector<src_line> &main_source,
                                   std::vector<compiler::debug_module> &debug_modules,
                                   std::vector<std::string> &function_signatures,
                                   std::vector<std::string> &function_names,
-                                  std::vector<std::string> &global_names)
+                                  std::vector<std::string> &global_names,
+                                  compiler::startup_needs &needs)
 {
+    needs = compiler::startup_needs();
     std::vector<src_line> declarations;
     std::set<std::string> loaded, visiting;
     std::map<std::string, module_info> main_aliases;
@@ -1190,6 +1213,7 @@ static std::string expand_modules(std::vector<src_line> &main_source,
         if(std::find(module_objects.begin(), module_objects.end(), object_name) ==
            module_objects.end())
             module_objects.push_back(object_name);
+        needs.add(info.needs);
         visiting.insert(key);
         for(const auto &dependency_name : info.dependencies)
         {
@@ -1285,7 +1309,8 @@ int compiler::compile_module(std::string input_filename, std::string object_file
     imported_global_names.clear();
     error = expand_modules(source, input_filename, include_dirs, module_target, module_objects,
                            debug_modules, imported_function_signatures,
-                           imported_function_names, imported_global_names);
+                           imported_function_names, imported_global_names,
+                           imported_needs);
     if(!error.empty())
         return show_error(error);
     module_info transformed;
@@ -1345,7 +1370,10 @@ int compiler::compile_module(std::string input_filename, std::string object_file
            "  \"target\": " << json_quote(module_target) << ",\n"
            "  \"source\": " << json_quote(source_path) << ",\n"
            "  \"source_hash\": " << json_quote(source_hash) << ",\n"
-           "  \"object_hash\": " << json_quote(object_hash) << ",\n  \"public\": [";
+           "  \"object_hash\": " << json_quote(object_hash) << ",\n"
+           "  \"uses_fp\": " << (module_needs.fp ? 1 : 0) << ",\n"
+           "  \"screen_gap\": " << module_needs.screen_gap << ",\n"
+           "  \"pm_pages\": " << module_needs.pm_pages << ",\n  \"public\": [";
     size_t n = 0;
     for(auto &member : info.public_names)
         out << (n++ ? ", " : "") << json_quote(member);
@@ -1381,7 +1409,8 @@ int compiler::compile_file(std::string iname, std::string output_filename,
             imported_global_names.clear();
             err = expand_modules(src, iname, include_dirs, module_target, module_objects,
                                  debug_modules, imported_function_signatures,
-                                 imported_function_names, imported_global_names);
+                                 imported_function_names, imported_global_names,
+                                 imported_needs);
             if(err.size())
                 return show_error(err);
         }
@@ -1550,9 +1579,11 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                        t == "TOK_INT_FP" || t == "TOK_MUL6")
                         fp = true;
                 }
+            module_needs.fp = fp || imported_needs.fp;
+            if(module_needs.fp && !module_object_mode)
+                code.insert(code.begin(), codew::ctok("TOK_FP_INIT", 0));
             if(fp)
             {
-                code.insert(code.begin(), codew::ctok("TOK_FP_INIT", 0));
             // The integer to string conversion (INT_STR, UINT_STR) uses the
             // same OS routines as the floating point one: with floating
             // point, convert to floating point and use FP_STR, instead of
@@ -1572,6 +1603,25 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                     }
             }
         }
+        // The buffers of declared strings are initialized at the start and
+        // by CLR.  A module can't know if other modules have them.
+        {
+            auto &code = s.full_code();
+            bool buffers = !module_objects.empty();
+            for(const auto &buffer : s.bounded_buffers)
+            {
+                bool local = false;
+                for(const auto &function : s.funcs)
+                    local = local || function.second.frame_offsets.count(buffer.first);
+                buffers = buffers || !local;
+            }
+            if(buffers || module_object_mode)
+                for(auto &c : code)
+                    if(c.is_sword("CLEAR_DATA"))
+                        c = codew::cword("CLEAR_BUFFERS", c.linenum());
+            if(buffers && !module_object_mode)
+                insert_startup_call(code, "INIT_BUFFERS");
+        }
         parsed_program = std::make_shared<parse>(s);
         parsed_program->code = &parsed_program->blocks[std::string()];
         parsed_program_input = iname;
@@ -1586,6 +1636,23 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                     entry_labels.insert(s.label_prefix + function.first);
         do_peephole(s.full_code(), extended, entry_labels);
     }
+    // Memory for the graphics modes opened with a FUNC frame active
+    startup_needs needs = imported_needs;
+    exb_screen_memory(s, module_object_mode, needs.screen_gap, needs.pm_pages);
+    const bool frame_gap = !module_object_mode && (needs.screen_gap || needs.pm_pages);
+    module_needs.screen_gap = needs.screen_gap;
+    module_needs.pm_pages = needs.pm_pages;
+    if(frame_gap)
+        insert_startup_call(s.full_code(), "update_frames");
+    // Without frames, the memory limit is simpler
+    bool no_frames = !module_object_mode && module_objects.empty();
+    for(const auto &f : s.funcs)
+        no_frames = no_frames && !f.second.frame_size;
+    bool moves_limit = false;
+    for(const auto &c : s.full_code())
+        moves_limit = moves_limit || c.is_tok("TOK_GRAPHICS") ||
+                      c.is_tok("TOK_PMGRAPHICS") || c.is_sword("DO_COMMON_LOAD");
+    no_frames = no_frames && moves_limit;
     // Statistics
     if(show_stats)
         do_opstat(s.full_code());
@@ -1623,6 +1690,15 @@ int compiler::compile_file(std::string iname, std::string output_filename,
              "; Exported symbols\n";
     if(!module_object_mode)
         ofile << "\t.export bytecode_start\n";
+    if(frame_gap)
+        ofile << "; Memory below the screen for the FUNC frames, see framegap.asm\n"
+                 "\t.export update_frames, eb_screen_gap: absolute = "
+              << needs.screen_gap << "\n\t.exportzp eb_pm_pages = " << needs.pm_pages
+              << "\n\t.import update_frames_gap\nupdate_frames = update_frames_gap\n";
+    else if(no_frames)
+        ofile << "\t.import update_frames_none, protect_frames_none\n"
+                 "\t.export update_frames, protect_frames\n"
+                 "update_frames = update_frames_none\nprotect_frames = protect_frames_none\n";
     ofile << "\n\t.include \"target.inc\"\n\n";
 
     // Write tokens
@@ -1909,47 +1985,40 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     auto free_symbol = module_object_mode ? "eb_module_" + module_symbol + "_end" : "EXB_FREE";
     if(!module_object_mode)
         ofile << "\t.export EXB_VARS, EXB_VARS_END, EXB_FREE\n";
-    ofile << "\t.segment \"" << (module_object_mode ? "DATA" : "HEAPA") << "\"\n"
+    ofile << "\t.segment \"HEAPA\"\n"
           << vars_start << ":\n";
+    bool has_buffers = !s.bounded_buffers.empty();
     // And now, output all variables:
     for(auto &v : vlist)
     {
         auto vtype = VarType(v.first & 0xFF);
-        ofile << "\t.export " << var_symbol(v.second) << "\n";
-        ofile << var_symbol(v.second) << ":\t";
-        auto bounded = s.bounded_buffers.find(v.second);
-        if(module_object_mode && bounded != s.bounded_buffers.end())
-            ofile << ".word " << var_symbol(v.second) << "_buffer+"
-                  << (bounded->second.type == VT_STRING ? 1 : 2);
-        else if(module_object_mode)
-        {
-            ofile << ".byte ";
-            for(int i = 0; i < get_vt_size(vtype); i++)
-                ofile << (i ? ",0" : "0");
-        }
-        else
-            ofile << ".res " << get_vt_size(vtype);
-        ofile << "\t; " << get_vt_name(vtype) << " variable\n";
+        if(s.bounded_buffers.count(v.second))
+            continue;
+        ofile << "\t.export " << var_symbol(v.second) << "\n"
+              << var_symbol(v.second) << ":\t.res " << get_vt_size(vtype) << "\t; "
+              << get_vt_name(vtype) << " variable\n";
     }
-    ofile << vars_end << ":\n";
-    if(!s.bounded_buffers.empty())
+    if(has_buffers)
     {
-        ofile << "; Statically allocated bounded data: capacity, length, data\n"
-                 "\t.segment \"DATA\"\n";
+        // The buffers are cleared with the variables, but the variables with
+        // their addresses are not, and the capacities are set again.
+        ofile << "; Declared STRING, TEXT and BLOB variables: capacity, length, data\n";
         for(const auto &buffer : s.bounded_buffers)
         {
             if(frame_locals.count(buffer.first) || external_keys.count(buffer.first))
                 continue;
-            auto symbol = var_symbol(buffer.first) + "_buffer";
-            ofile << "\t.export " << symbol << "\n" << symbol << ":\n";
-            if(buffer.second.type == VT_STRING)
-                ofile << "\t.byte " << buffer.second.capacity << "\n\t.res "
-                      << buffer.second.capacity + 1 << "\n";
-            else
-                ofile << "\t.word " << buffer.second.capacity << "\n\t.word 0\n\t.res "
-                      << buffer.second.capacity << "\n";
+            auto variable = var_symbol(buffer.first), symbol = variable + "_buffer";
+            int prefix = buffer.second.type == VT_STRING ? 1 : 2;
+            ofile << "\t.export " << symbol << "\n"
+                  << symbol << ":\t.res " << buffer.second.capacity + 2 * prefix << "\n"
+                  << "\t.segment \"BUFINIT\"\n\t.word " << symbol << ", "
+                  << buffer.second.capacity << "\n"
+                  << "\t.segment \"DATA\"\n\t.export " << variable << "\n"
+                  << variable << ":\t.word " << symbol << "+" << prefix << "\n"
+                  << "\t.segment \"HEAPA\"\n";
         }
     }
+    ofile << vars_end << ":\n";
     ofile << "; Start of the free memory, for arrays and strings\n"
              "\t.segment \"ENDMARK\"\n"
           << free_symbol << ":\n"

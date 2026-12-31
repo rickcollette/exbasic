@@ -30,6 +30,7 @@
 #define APP_RAM (0xC000) // Usable to applications 0xC000 (48k)
 #define LOW_RAM (0x0700) // Reserved to the OS up to 0x0700 (1.75k)
 #define VID_RAM (0xC000) // Video RAM from 0xC000) (4k reserved for video)
+#define GR0_RAM (993)    // Memory from MEMTOP to RAMTOP in graphics 0
 
 enum atari_opts_flags atari_flags = 0;
 
@@ -261,7 +262,7 @@ static void atari_bios_init(sim65 s)
     dpoke(s, 10, 0xFFFF); // DOSVEC, go to DOS vector, use $FFFF as simulation return
     sim65_add_callback_range(s, 10, 2, sim_overwrite_dosvec, sim65_cb_write);
     dpoke(s, 14, 0x800); // APPHI, lowest usable RAM area
-    dpoke(s, MEMTOP, APP_RAM);
+    dpoke(s, MEMTOP, APP_RAM - GR0_RAM);
     dpoke(s, MEMLO, LOW_RAM);
     poke(s, CH, 0xFF);
     poke(s, CH1, 0xFF);
@@ -701,7 +702,7 @@ enum sim65_error atari_rom_load(sim65 s, int addr, const char *name)
     if (saddr == 0xA000 && addr == 0xC000)
     {
         // Fix MEMTOP and RAMTOP
-        dpoke(s, MEMTOP, saddr);
+        dpoke(s, MEMTOP, saddr - GR0_RAM);
         poke(s, RAMTOP, saddr / 256);
 
         uint16_t flag = dpeek(s, 0xBFFC);

@@ -1,0 +1,7 @@
+Name: USR arguments check the CPU stack
+Test: run
+Output:
+1
+1
+
+ERROR- 10

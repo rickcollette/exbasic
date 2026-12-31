@@ -20,3 +20,7 @@
 #include <stdio.h>
 
 FILE *dosfopen(const char *root, const char *name, const char *mode);
+
+// Returns a temporary file with the directory in the format of DOS 2: the
+// files matching the pattern (with "*" and "?") and the free sectors.
+FILE *dosfdir(const char *root, const char *pattern);

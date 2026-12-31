@@ -7,23 +7,23 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 27 DONE, 108 TODO.
+Work on branch `updates-implementation`. 50 DONE, 85 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
 | BUG-01 | DONE | 4baa153 | fix-loop-const.bas; fuzz-tests.py flow programs fail on the old compiler and pass now |
 | BUG-02 | DONE | 4baa153 | Fixpoint inference, not the stopgap. fix-frame-strings.bas; frame-tests.py keeps the inferred capacities |
 | BUG-03 | DONE | a8c301c | cli-tests.py: test_user_files_are_kept, test_name_clash. Also removes the .link.log files left on Windows |
-| BUG-04 | DONE |  | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
+| BUG-04 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-05 | DONE | 4baa153 | fix-less-equal-max.bas |
 | BUG-06 | DONE | 4baa153 | fix-saddr-bool.bas |
 | BUG-07 | DONE | 4baa153 | fix-print-channel.bas; samples keep their size |
-| BUG-08 | TODO |  |  |
-| BUG-09 | TODO |  |  |
-| BUG-10 | DONE |  | fix-func-results.bas. A second slot is only used while the first result can still be read |
-| BUG-11 | DONE |  | fix-func-results.bas. A second slot is only used while the first result can still be read |
-| BUG-12 | DONE |  | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
-| BUG-13 | DONE |  | fix-number-values.bas |
+| BUG-08 | DONE |  | mem-clr-buffers.bas |
+| BUG-09 | DONE |  | mem-run-common.bas; RUN checks the buffer against array_ptr |
+| BUG-10 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
+| BUG-11 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
+| BUG-12 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
+| BUG-13 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-14 | TODO |  |  |
 | BUG-15 | TODO |  |  |
 | BUG-16 | TODO |  |  |
@@ -36,20 +36,20 @@ Work on branch `updates-implementation`. 27 DONE, 108 TODO.
 | BUG-23 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py checks the files left |
 | BUG-24 | TODO |  |  |
 | BUG-25 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py: test_link_error |
-| BUG-26 | TODO |  |  |
-| BUG-27 | TODO |  |  |
-| BUG-28 | TODO |  |  |
-| BUG-29 | DONE |  | err-const-result.bas |
-| BUG-30 | DONE |  | fix-number-values.bas |
+| BUG-26 | DONE |  | cli-tests.py memory limits; Altirra shows MEMTOP $BC1F at the end |
+| BUG-27 | DONE |  | cli-tests.py memory limits |
+| BUG-28 | DONE |  | cli-tests.py memory limits |
+| BUG-29 | DONE | 25f8030 | err-const-result.bas |
+| BUG-30 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-31 | TODO |  |  |
 | BUG-32 | TODO |  |  |
-| BUG-33 | DONE |  | err-div-const.bas |
-| BUG-34 | DONE |  | err-common-blob.bas |
-| BUG-35 | DONE |  | err-two-dots.bas |
+| BUG-33 | DONE | 25f8030 | err-div-const.bas |
+| BUG-34 | DONE | 25f8030 | err-common-blob.bas |
+| BUG-35 | DONE | 25f8030 | err-two-dots.bas |
 | BUG-36 | TODO |  |  |
 | BUG-37 | TODO |  |  |
 | BUG-38 | TODO |  |  |
-| BUG-39 | TODO |  |  |
+| BUG-39 | DONE |  | cli-tests.py module variables, fails before |
 | BUG-40 | TODO |  |  |
 | BUG-41 | TODO |  |  |
 | BUG-42 | TODO |  |  |
@@ -62,28 +62,28 @@ Work on branch `updates-implementation`. 27 DONE, 108 TODO.
 | BUG-49 | TODO |  |  |
 | BUG-50 | TODO |  |  |
 | BUG-51 | TODO |  |  |
-| BUG-52 | TODO |  |  |
-| BUG-53 | TODO |  |  |
+| BUG-52 | DONE |  | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
+| BUG-53 | DONE |  | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-54 | TODO |  |  |
-| BUG-55 | TODO |  |  |
-| BUG-56 | TODO |  |  |
-| BUG-57 | TODO |  |  |
-| BUG-58 | TODO |  |  |
-| BUG-59 | TODO |  |  |
-| BUG-60 | TODO |  |  |
-| BUG-61 | DONE |  | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
+| BUG-55 | DONE |  | SP saved first; loader and allocator use the same limit; memerror |
+| BUG-56 | DONE |  | mem-run-common.bas, fails before |
+| BUG-57 | DONE |  | mem-run-common.bas, fails before |
+| BUG-58 | DONE |  | mem-usr-stack.bas, fails before |
+| BUG-59 | DONE |  | DATA copied only if EXB_FREE is below MEMTOP, APPMHI from EXB_FREE. By inspection, a 16K machine with a cartridge was not run |
+| BUG-60 | DONE |  | EXE_END writes $40 to NMIEN, used by BREAK and errors. By inspection, NMIEN can't be read back |
+| BUG-61 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-62 | DONE | 4baa153 | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
 | BUG-63 | TODO |  |  |
-| BUG-64 | DONE |  | fix-number-values.bas |
+| BUG-64 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-65 | TODO |  |  |
 | BUG-66 | TODO |  |  |
 | INC-01 | TODO |  |  |
 | INC-02 | TODO |  |  |
 | INC-03 | TODO |  |  |
 | INC-04 | TODO |  |  |
-| INC-05 | DONE |  | fix-func-results.bas. A second slot is only used while the first result can still be read |
+| INC-05 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
-| INC-07 | TODO |  |  |
+| INC-07 | DONE |  | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | INC-08 | TODO |  |  |
 | INC-09 | TODO |  |  |
 | INC-10 | TODO |  |  |
@@ -91,26 +91,26 @@ Work on branch `updates-implementation`. 27 DONE, 108 TODO.
 | INC-12 | TODO |  |  |
 | INC-13 | TODO |  |  |
 | INC-14 | TODO |  |  |
-| INC-15 | TODO |  |  |
-| INC-16 | TODO |  |  |
+| INC-15 | DONE |  | xframe.asm removed |
+| INC-16 | DONE |  | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
 | INC-17 | TODO |  |  |
 | INC-18 | TODO |  |  |
 | DOC-01 | TODO |  |  |
 | DOC-02 | TODO |  |  |
 | DOC-03 | TODO |  |  |
-| DOC-04 | TODO |  |  |
+| DOC-04 | DONE |  | comment of ldchk.asm |
 | TEST-01 | TODO |  |  |
 | TEST-02 | DONE | e32da48 0637697 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-03 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
-| TEST-05 | TODO |  |  |
+| TEST-05 | DONE |  | MEMTOP and error 147 per mode, lines, fill, directory; emu-*.bas, pixels compared with Altirra |
 | TEST-06 | DONE | 4baa153 | testsuite/fuzz-tests.py, in make test: int, long, string, flow and frame programs in 5 modes |
 | MEM-01 | TODO |  |  |
-| MEM-02 | TODO |  |  |
+| MEM-02 | DONE |  | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | MEM-03 | TODO |  |  |
 | MEM-04 | TODO |  |  |
 | MEM-05 | TODO |  |  |
-| MEM-06 | TODO |  |  |
+| MEM-06 | DONE |  | blob-io sample 6121 to 2033 bytes |
 | MEM-07 | TODO |  |  |
 | MEM-08 | TODO |  |  |
 | MEM-09 | TODO |  |  |
@@ -118,10 +118,10 @@ Work on branch `updates-implementation`. 27 DONE, 108 TODO.
 | MEM-11 | TODO |  |  |
 | MEM-12 | TODO |  |  |
 | MEM-13 | TODO |  |  |
-| MEM-14 | TODO |  |  |
+| MEM-14 | DONE |  | io_reset shared |
 | MEM-15 | TODO |  |  |
 | MEM-16 | TODO |  |  |
-| MEM-17 | TODO |  |  |
+| MEM-17 | DONE |  | no frame for empty FUNCs |
 | CPU-01 | TODO |  |  |
 | CPU-02 | TODO |  |  |
 | CPU-03 | TODO |  |  |

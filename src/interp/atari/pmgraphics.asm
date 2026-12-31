@@ -28,7 +28,7 @@
 ; -----------------------------
 
         .export         PMGBASE, PMGMODE
-        .import         err_nomem
+        .import         err_nomem, update_frames
         .importzp       array_ptr, next_instruction, heap_top
 
         .include        "target.inc"
@@ -58,6 +58,15 @@ mem_ok:
         sta     heap_top        ; Arrays can't use the P/M area (0 if none)
         sta     pmgbase
         sta     PMBASE
+        txa
+        pha
+        tya
+        pha
+        jsr     update_frames   ; nor the FUNC frames
+        pla
+        tay
+        pla
+        tax
 
         lda     SDMCTL
         and     #$e3

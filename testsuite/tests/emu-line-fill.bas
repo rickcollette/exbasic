@@ -1,0 +1,22 @@
+' Lines and fills in the simulator: the pixels were compared with the XL OS
+GRAPHICS 3
+COLOR 1 : PLOT 1,0 : DRAWTO 6,2 : DRAWTO 0,3
+DIM M(60) BYTE
+N = 0
+FOR Y=0 TO 3 : FOR X=0 TO 6
+ LOCATE X,Y,C : M(N)=C : N=N+1
+NEXT : NEXT
+GRAPHICS 3
+COLOR 2 : PLOT 36,0 : DRAWTO 36,2 : PLOT 33,0
+POKE 765,3 : POSITION 34,3
+XIO 18,#6,12,0,"S:"
+Q=ERR()
+FOR Y=0 TO 3 : FOR X=33 TO 39
+ LOCATE X,Y,C : M(N)=C : N=N+1
+NEXT : NEXT
+GRAPHICS 0
+FOR I=0 TO N-1
+ PRINT M(I);
+ IF I MOD 7 = 6 THEN PRINT
+NEXT
+PRINT Q

@@ -46,12 +46,18 @@
 ; final 16 bytes of the configured workspace:
 ;       .byte   $FB, $C0       ; magic
 ;       .word   signature
-;       .word   buffer address
+;       .word   buffer address, $FFFF if there is no buffer
+;       .word   end of the buffer, the MEMTOP of the OS
+;
+; MEMTOP is set to the start of the buffer before loading the program, so its
+; memory check, variables, arrays and frames can't use the buffer.  COMMON
+; sets the real MEMTOP again.
 
         .export         DO_RUN, DO_COMMON_LOAD
-        .import         get_pointers
+        .import         get_pointers, err_nomem
+        .import         set_memtop, os_memtop, update_frames
         .importzp       saved_cpu_stack, saddr, tmp1, tmp2, tmp3, IOERROR
-        .importzp       move_source, move_dest
+        .importzp       move_source, move_dest, array_ptr, string_capacity
 
         .include        "target.inc"
 
@@ -65,6 +71,7 @@ HEADER  = __EXB_RUN_HEADER__
 H_MAGIC = HEADER
 H_SIG   = HEADER + 2
 H_BUF   = HEADER + 4
+H_TOP   = HEADER + 6
 MAGIC0  = $FB
 MAGIC1  = $C0
 
@@ -148,17 +155,16 @@ sizes:  .byte   1, 5, 0, 1, 3
 ; COMMON: restore the variables saved by the previous program.
 ; AX = address of the variables table.
 .proc   DO_COMMON_LOAD
+        ldy     H_MAGIC
+        cpy     #MAGIC0
+        bne     no_buffer
+        ldy     H_MAGIC+1
+        cpy     #MAGIC1
+        bne     no_buffer
         jsr     table_start
-        ; Check header
         cmp     H_SIG
         bne     invalid
         cpx     H_SIG+1
-        bne     invalid
-        lda     H_MAGIC
-        cmp     #MAGIC0
-        bne     invalid
-        lda     H_MAGIC+1
-        cmp     #MAGIC1
         bne     invalid
         lda     count
         beq     invalid
@@ -192,7 +198,10 @@ string: ; Copy string from buffer, allocating the variable.  The allocation
         pla
         sta     table
         lda     (move_source), y
-        sta     (move_dest), y
+        cmp     string_capacity ; Cut to the capacity of this variable
+        bcc     :+
+        lda     string_capacity
+:       sta     (move_dest), y
         tax
         beq     next
 :       iny
@@ -207,6 +216,14 @@ invalid:
         ; Invalidate the header, so the values are only used once
         lda     #0
         sta     H_MAGIC
+        ; The memory of the buffer is free
+        lda     H_TOP
+        sta     MEMTOP
+        lda     H_TOP+1
+        sta     MEMTOP+1
+        jsr     set_memtop
+        jmp     update_frames
+no_buffer:
         rts
 .endproc
 
@@ -222,11 +239,18 @@ invalid:
         sta     H_SIG
         lda     #0
         sta     H_MAGIC         ; Invalid until the values are saved
-        sta     no_common
+        lda     os_memtop
+        sta     H_TOP
+        lda     os_memtop+1
+        sta     H_TOP+1
         lda     count
         bne     :+
-        inc     no_common
-        jmp     load            ; No COMMON variables, just load
+        lda     #$FF            ; No COMMON variables, just load
+        sta     H_BUF
+        sta     H_BUF+1
+        lda     H_TOP
+        ldx     H_TOP+1
+        jmp     load
 :
         ; Calculate buffer size and save table position
         lda     table
@@ -255,10 +279,16 @@ size:   jsr     next_var
         dec     bufp+1
 snext:  dec     count
         bne     size
+        ; The buffer can't overlap the values to copy
         lda     bufp
         sta     H_BUF
+        cmp     array_ptr
         lda     bufp+1
         sta     H_BUF+1
+        sbc     array_ptr+1
+        bcs     :+
+        jmp     err_nomem
+:
         pla
         sta     count
         pla
@@ -305,8 +335,12 @@ cnext:  jsr     next_buf
         sta     H_MAGIC
         lda     #MAGIC1
         sta     H_MAGIC+1
+        lda     H_BUF
+        ldx     H_BUF+1
 
-load:   ; Disable display list interrupts, the handlers will be overwritten
+load:   sta     MEMTOP
+        stx     MEMTOP+1
+        ; Disable display list interrupts, the handlers will be overwritten
         lda     #$40
         sta     NMIEN_REG
         ; Copy the already-linked loader image to its configured run address.
@@ -318,12 +352,7 @@ load:   ; Disable display list interrupts, the handlers will be overwritten
         bne     :-
         lda     saved_cpu_stack
         sta     ld_stack
-        lda     no_common
-        sta     ld_no_buf
         jmp     __RUNLOADER_RUN__
-
-no_common:
-        .byte   0
 .endproc
 
 ; The XEX loader runs in the configured workspace.  LD65 stores its image
@@ -338,7 +367,6 @@ no_common:
 ld_hdr          = $CC
 ld_start        = $CE
 ld_stack        = $D0
-ld_no_buf       = $D1
 
         .segment "RUNLOADER"
 LOADER:
@@ -386,31 +414,31 @@ ld_seg: jsr     ld_read2        ; Segment start
         lda     ld_start+1
         sbc     #>(__EXB_RUN_WORKSPACE__ + __EXB_RUN_WORKSPACE_SIZE__)
         bcc     ld_fail
-:       ; Can't load over the COMMON buffer, from H_BUF to MEMTOP
-        lda     ld_no_buf
-        bne     :+
+:       ; Can't load over the COMMON buffer, from H_BUF to H_TOP
         lda     ld_hdr          ; end < H_BUF ?
         cmp     H_BUF
         lda     ld_hdr+1
         sbc     H_BUF+1
         bcc     :+
-        lda     ld_start        ; start >= MEMTOP ?
-        cmp     MEMTOP
+        lda     ld_start        ; start >= H_TOP ?
+        cmp     H_TOP
         lda     ld_start+1
-        sbc     MEMTOP+1
+        sbc     H_TOP+1
         bcc     ld_fail
 :       ; Length = end - start + 1
         lda     ld_hdr
         sec
         sbc     ld_start
-        sta     ICBLL+$70
+        tay
         lda     ld_hdr+1
         sbc     ld_start+1
-        sta     ICBLH+$70
-        inc     ICBLL+$70
+        tax
+        iny
         bne     :+
-        inc     ICBLH+$70
-:       lda     #<ld_rts        ; INITAD = RTS
+        inx
+:       sty     ICBLL+$70
+        stx     ICBLH+$70
+        lda     #<ld_rts        ; INITAD = RTS
         sta     INITAD
         lda     #>ld_rts
         sta     INITAD+1
@@ -432,6 +460,11 @@ ld_run: jsr     ld_close
 
 ld_fail:
         jsr     ld_close
+        ldx     #1
+:       lda     H_TOP, x
+        sta     MEMTOP, x
+        dex
+        bpl     :-
         ldx     ld_stack        ; Return to DOS
         txs
 ld_rts: rts

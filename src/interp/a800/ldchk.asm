@@ -36,7 +36,7 @@
 ;
 ; It is loaded in page zero, at $80, where the interpreter loop is loaded
 ; later: no DOS uses that memory while loading, and RUN's loader keeps its
-; own variables in page 6.
+; own variables after it, at $CC-$D0 (see xrun.asm).
 
         .export         ld_check
         .import         __STARTADDRESS__, EXB_FREE
@@ -51,11 +51,11 @@
         lda     #>__STARTADDRESS__
         sbc     MEMLO+1
         bcc     fail
-        lda     MEMTOP                  ; MEMTOP < last byte: does not fit
-        cmp     #<(EXB_FREE - 1)
-        lda     MEMTOP+1
-        sbc     #>(EXB_FREE - 1)
-        bcs     ok
+        lda     #<EXB_FREE              ; EXB_FREE >= MEMTOP: does not fit,
+        cmp     MEMTOP                  ; the rule of alloc_array
+        lda     #>EXB_FREE
+        sbc     MEMTOP+1
+        bcc     ok
 fail:   ldx     #0                      ; the message to E: (channel 0)
         lda     #PUTREC
         sta     ICCOM

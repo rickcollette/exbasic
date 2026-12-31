@@ -250,6 +250,7 @@ BASE_AS_SRC=\
     src/interp/bitand.asm\
     src/interp/bitexor.asm\
     src/interp/bitor.asm\
+    src/interp/bufinit.asm\
     src/interp/chr.asm\
     src/interp/cmpstr.asm\
     src/interp/comp0.asm\
@@ -267,6 +268,10 @@ BASE_AS_SRC=\
     src/interp/for.asm\
     src/interp/for_exit.asm\
     src/interp/frameaddr.asm\
+    src/interp/framegap.asm\
+    src/interp/framenone.asm\
+    src/interp/frameset.asm\
+    src/interp/frametop.asm\
     src/interp/inc.asm\
     src/interp/jump.asm\
     src/interp/land.asm\
@@ -325,7 +330,6 @@ EXT_AS_SRC=\
     src/interp/xdivmod.asm\
     src/interp/xdivpow2.asm\
     src/interp/xfornext.asm\
-    src/interp/xframe.asm\
     src/interp/xpokeaxb.asm\
     src/interp/xpvaradd.asm\
     src/interp/xvaradd.asm\

@@ -6,8 +6,8 @@
 ; exactly that allocation. FRAME_ADDR returns frame_ptr + a 16-bit offset.
 ;
 
-        .import         frame_ptr, err_nomem
-        .importzp       array_ptr, cptr, tmp1, next_instruction
+        .import         err_nomem
+        .importzp       frame_ptr, array_ptr, cptr, tmp1, next_instruction
 
         .segment "RUNTIME"
 

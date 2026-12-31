@@ -27,25 +27,45 @@
 ; GRAPHICS: OPEN #6,12,MODE,"S:"
 ; ------------------------------
 
-        .import         CIOV_CMD_A
+        .import         set_memtop, os_memtop, update_frames, protect_frames
+        .importzp       next_instruction, IOERROR, array_ptr
 
         .include "atari.inc"
 
         .segment        "RUNTIME"
 
+        ; The OS places the screen below RAMTOP, sets MEMTOP and gives error
+        ; 147 if MEMTOP is lower than APPMHI.  While a FUNC frame is active,
+        ; the screen can't use the memory of the frames: use APPMHI to
+        ; protect them.
 .proc   EXE_GRAPHICS    ; OPEN #6,12,MODE,"S:"
+        tax
+        jsr     protect_frames
+        lda     os_memtop       ; In case the open does not set it
+        sta     MEMTOP
+        lda     os_memtop+1
+        sta     MEMTOP+1
+        txa
         ldx     #$60
         sta     ICAX2, x; Store BASIC mode into AUX2
         and     #$F0
         eor     #$1C    ; and flags into AUX1
         sta     ICAX1, x
-        pha
-        pha
         lda     #>device_s
-        pha
+        sta     ICBAH, x
         lda     #<device_s
-        ldy     #OPEN
-        jmp     CIOV_CMD_A
+        sta     ICBAL, x
+        lda     #OPEN
+        sta     ICCOM, x
+        jsr     CIOV
+        sty     IOERROR
+        lda     array_ptr
+        sta     APPMHI
+        lda     array_ptr+1
+        sta     APPMHI+1
+        jsr     set_memtop
+        jsr     update_frames
+        jmp     next_instruction
 .endproc
 
 device_s: .byte "S:", $9B

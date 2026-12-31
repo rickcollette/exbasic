@@ -50,6 +50,10 @@ std::string exb_register_func(parse &s, int line, bool returns_value);
 // Pre-scan and statement parser for DECLARE NATIVE FUNC declarations.
 std::string exb_register_native(parse &s, int line);
 
+// Raises "gap" and "pages" to the memory needed by GRAPHICS and PMGRAPHICS
+// in FUNCs that can execute them with a frame active.
+void exb_screen_memory(parse &s, bool module_mode, unsigned &gap, unsigned &pages);
+
 // Called after parsing: resolves the recursion save/restore markers in the
 // code. Returns an error message, or an empty string.
 std::string exb_finalize(parse &s, std::vector<codew> &code,

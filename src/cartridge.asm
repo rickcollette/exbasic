@@ -36,9 +36,12 @@
         .import         __BSS_RUN__, __BSS_SIZE__
         .import         __INTERP_LOAD__, __INTERP_RUN__, __INTERP_SIZE__
         .import         __DATA_LOAD__, __DATA_RUN__, __DATA_SIZE__
+        .import         EXB_FREE
         ; Move
         .import         move_dwn
         .importzp       move_source, move_dest
+
+        .include        "atari.inc"
 
         .code
         ; Forces an error if compilation options allows self-modifying-code:
@@ -60,7 +63,14 @@ copy_interpreter:
         .assert (__INTERP_RUN__ < $100), error, "Interpreter must be in ZP"
         .assert (__INTERP_SIZE__ < $80), error, "Interpreter must be less than 128 bytes"
 
-        ; Copy the DATA segment
+        ; Copy the DATA segment, only if the variables fit in the memory of the
+        ; computer.  If not, the check at the program start gives the error.
+        lda     #<EXB_FREE
+        cmp     MEMTOP
+        lda     #>EXB_FREE
+        sbc     MEMTOP+1
+        bcs     no_memory
+
         lda     #<__DATA_LOAD__
         ldx     #>__DATA_LOAD__
         sta     move_source
@@ -73,6 +83,7 @@ copy_interpreter:
         ldx     #>__DATA_SIZE__
         jsr     move_dwn
 
+no_memory:
         jmp     start
 
         ; INIT not used

@@ -28,6 +28,24 @@ All notable changes to exBASIC are documented here.
 - Reports the right size for word, `LONG` and floating point arrays whose size
   comes from a variable with a known value.
 
+- Fixes functions that open the screen or P/M graphics: the screen was placed
+  over their variables. The frames of these programs start below the screen.
+- `CLR` keeps the declared `STRING(n)`, `TEXT(n)` and `BLOB(n)` variables
+  usable, clears the variables of the modules, and keeps the parameters and
+  private variables of the active functions.
+- The declared buffers and the variables of the modules are not stored in the
+  program file. `BLOB(8000)` now links in a cartridge.
+- `-memtop` and `-reserve-top` are applied after each `GRAPHICS`, and the OS gets
+  its `MEMTOP` value back at the end of the program and in `RUN`.
+- `RUN` stops with error 2 if the `COMMON` values don't fit in the free memory,
+  and the next program can't overwrite them. Strings are cut to the size of the
+  receiving variable. `RUN` without `COMMON` works in cartridges.
+- `USR` stops with error 10 instead of overwriting the end of the CPU stack.
+- Display list interrupts are turned off when a program ends with an error.
+- Removes the empty space before the variables, up to 255 bytes, and the frame
+  of functions without variables.
+- A cartridge checks the memory of the computer before starting.
+
 - The compiler no longer overwrites or deletes `.asm` and `.o` files with the
   name of the program, unless `-keep` or `-c` asks for them. It reports an
   error if an output file is also an input file.

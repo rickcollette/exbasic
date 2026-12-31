@@ -26,6 +26,7 @@
 #define COLCRS 0x55
 #define DINDEX 0x57
 #define SAVMSC 0x58
+#define APPMHI 0x0E
 #define OLDROW 0x5A
 #define OLDCOL 0x5B
 #define OLDCHR 0x5D

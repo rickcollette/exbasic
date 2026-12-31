@@ -41,7 +41,9 @@
         .exportzp       move_ins, move_loop
 
         ; From clearmem.asm
-        .import         clear_data
+        .import         start_memory
+        ; From jump.asm
+        .import         io_reset
         ; From errstack.asm
         .import         err_stack
         ; Zero page area of the runtime, cleared at start
@@ -50,9 +52,6 @@
 
         ; From jumptab.asm
         .import         __JUMPTAB_RUN__
-
-        ; From soundoff.asm
-        .import         SOUND_OFF
 
         .include "target.inc"
 
@@ -164,35 +163,24 @@ start:
         dey
         bne     :-
 
+        ; Store current stack position to rewind on error, before anything
+        ; can fail
+        tsx
+        stx     saved_cpu_stack
+
         ; Get memory for all variables and clear the values
-        jsr     clear_data
+        jsr     start_memory
 
-        ; Close al I/O channels
-        lda     #$70
-:       tax
-        lda     #CLOSE
-        sta     ICCOM, x
-        jsr     CIOV
-        txa
-        sec
-        sbc     #$10
-        bne     :-
+        ; Close all I/O channels, sound off
+        jsr     io_reset
 
-        ; Clear the IO channel, and location 0 to allow a null-pointer
-        ; representation for an empty string (length = 0).
-        ; lda     #0  ; A == 0 from above
-        sta     IOCHN
+        ; Clear location 0 to allow a null-pointer representation for an
+        ; empty string (length = 0).  IOCHN is already 0.
+        lda     #0
         sta     0
         ; No I/O error yet: the Atari status code for success is 1
         lda     #1
         sta     IOERROR
-
-        ; Sound off
-        jsr     SOUND_OFF
-
-        ; Store current stack position to rewind on error
-        tsx
-        stx     saved_cpu_stack
 
         ; Init stack-pointer
         lda     #STACK_SIZE

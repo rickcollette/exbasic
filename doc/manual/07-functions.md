@@ -502,7 +502,8 @@ memory area to overwrite another.
 
 The frame area and the array/string heap share available RAM. Frames grow
 down while the heap grows up. If they meet, execution stops with genuine
-error 2. `-memory-report` and `.exdbg.json` report each routine's worst-case
+error 2. A function that opens a graphics mode moves the start of the frames
+below that screen (see [chapter 16](16-memory-and-machine-code.md#xex-programs)). `-memory-report` and `.exdbg.json` report each routine's worst-case
 frame size and a recursion-capacity estimate.
 
 The order of an expression matters for the value stacks.  In

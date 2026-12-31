@@ -109,6 +109,23 @@ class compiler
         std::string object;
         std::vector<std::string> public_members;
     };
+    // Requirements of the FUNCs in modules, set by the program at start
+    struct startup_needs
+    {
+        bool fp = false;
+        // Memory for the screen and P/M graphics opened with an active FUNC
+        // frame: bytes from MEMTOP to RAMTOP, and pages
+        unsigned screen_gap = 0;
+        unsigned pm_pages = 0;
+        void add(const startup_needs &n)
+        {
+            fp = fp || n.fp;
+            screen_gap = std::max(screen_gap, n.screen_gap);
+            pm_pages = std::max(pm_pages, n.pm_pages);
+        }
+    };
+    startup_needs module_needs;   // of the module being compiled
+    startup_needs imported_needs; // of all the imported modules
     std::string segname;
     bool do_debug;
     bool optimize;

@@ -2,6 +2,6 @@ Name: Direct I/O RESULT values
 Test: run
 Output:
 SCREEN: set graphics 0
-0
+1
 0         1
 1

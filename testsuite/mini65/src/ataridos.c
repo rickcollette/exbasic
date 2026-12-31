@@ -179,13 +179,14 @@ static int sim_DISKD(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
                 case 12: // Open for update
                     flags = "r+b";
                     break;
-                case 6:
-                    // TODO: Directory read
+                case 6: // Directory
+                    break;
                 default:
                     regs->y = 0xA8;
                     return 0;
             }
-            fhand[chn] = dosfopen(root_path, fname, flags);
+            fhand[chn] = flags ? dosfopen(root_path, fname, flags)
+                               : dosfdir(root_path, fname);
             if (!fhand[chn])
             {
                 sim65_dprintf(s, "DISK OPEN: error %s", strerror(errno));

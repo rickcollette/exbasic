@@ -24,6 +24,7 @@
 #include "atedit.h"
 #include "ciodev.h"
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Define callback functions
@@ -55,11 +56,69 @@ enum scr_command
     scr_cmd_fillto
 };
 
+// Simulated screen, one byte for each pixel
+static uint8_t scr[320 * 200];
+
+// Draws a line from OLDCOL,OLDROW with the algorithm of the OS, so it sets
+// the same pixels.  With fcolor >= 0, fills to the right of each point up to
+// the first pixel that is not 0 or the side of the screen.
+static void scr_line(sim65 s, int x1, int y1, int color, int fcolor, int sx, int sy)
+{
+    int x = dpeek(s, OLDCOL), y = peek(s, OLDROW);
+    int dx = abs(x1 - x), dy = abs(y1 - y);
+    int ix = x1 < x ? -1 : 1, iy = y1 < y ? -1 : 1;
+    int len = dx > dy ? dx : dy;
+    int ax = dx > dy ? 0 : len / 2, ay = dx > dy ? len / 2 : 0;
+    for (int n = 0; n < len; n++)
+    {
+        ay += dy;
+        if (ay >= len)
+        {
+            ay -= len;
+            y += iy;
+        }
+        ax += dx;
+        if (ax >= len)
+        {
+            ax -= len;
+            x += ix;
+        }
+        if (x >= sx || y >= sy)
+            return;
+        scr[y * 320 + x] = color;
+        if (fcolor >= 0)
+            for (int i = x + 1; i < sx && !scr[y * 320 + i]; i++)
+                scr[y * 320 + i] = fcolor;
+    }
+}
+
+// Bytes from MEMTOP to RAMTOP in each graphics mode, with and without the text
+// window, as set by the XL OS
+static const int gr_mem[2][16] = {
+    { 993, 675, 425, 435, 695, 1175, 2175, 4191, 8113, 8139, 8139, 8139, 1155, 665, 4271, 8113 },
+    { 993, 673, 421, 433, 697, 1177, 2185, 4201, 8139, 8139, 8139, 8139, 1153, 661, 4297, 8139 }
+};
+
+// Sets MEMTOP for the new graphics mode and clears the memory of the screen, so
+// programs using that memory fail as in the real computer.  Returns 0 if the
+// screen would use the memory below APPMHI.
+static int scr_alloc(sim65 s, int mode, int window, int clear)
+{
+    int top    = peek(s, RAMTOP) * 256;
+    int memtop = top - gr_mem[!window][mode];
+    if (memtop + 1 < dpeek(s, APPMHI))
+        return 0;
+    dpoke(s, MEMTOP, memtop);
+    if (clear)
+        for (int i = memtop + 1; i < top; i++)
+            poke(s, i, 0);
+    return 1;
+}
+
 static void sys_screen(sim65 s, enum scr_command cmd, int x, int y, int data,
                        struct sim65_reg *r)
 {
     static int sx = 40, sy = 24, numc = 256;
-    static uint8_t scr[320 * 200]; // Simulated screen
     static const int gr_sx[]   = { 40, 20, 20, 40, 80, 80, 160, 160, 320, 80, 80, 80, 40, 40, 160, 160 };
     static const int gr_sy[]   = { 24, 24, 12, 24, 48, 48, 96, 96, 192, 192, 192, 192, 24, 12, 192, 192 };
     static const int gr_numc[] = { 256, 256, 256, 4, 2, 4, 2, 4, 2, 16, 16, 16, 256, 256, 2, 4 };
@@ -71,12 +130,19 @@ static void sys_screen(sim65 s, enum scr_command cmd, int x, int y, int data,
             atari_printf("SCREEN: set graphics %d%s%s\n", data & 15,
                          data & 16 ? " with text window" : "",
                          data & 32 ? " don't clear" : "");
+            r->y = 1;
+            if (!scr_alloc(s, data & 15, data & 16, !(data & 32)))
+            {
+                // No memory: the OS opens the text mode and returns an error
+                scr_alloc(s, 0, 0, 1);
+                r->y = 147;
+                data = 0;
+            }
             if (0 == (data & 32))
                 memset(scr, 0, 320 * 200);
             sx   = gr_sx[data & 15];
             sy   = gr_sy[data & 15];
             numc = gr_numc[data & 15];
-            r->y = 0;
             return;
         case scr_cmd_locate:
             sim65_dprintf(s, "SCREEN: get (locate) @(%d, %d)", x, y);
@@ -89,25 +155,35 @@ static void sys_screen(sim65 s, enum scr_command cmd, int x, int y, int data,
             atari_printf("SCREEN: plot %d,%d  color %d\n", x, y, data % numc);
             if (x >= 0 && x < sx && y >= 0 && y < sy)
                 scr[y * 320 + x] = data % numc;
+            dpoke(s, OLDCOL, x);
+            poke(s, OLDROW, y);
             break;
         case scr_cmd_drawto:
-            // TODO: emulate line draw
             data &= 0xFF;
             sim65_dprintf(s, "SCREEN: special (drawto) @(%d, %d) color: %d", x, y, data);
             atari_printf("SCREEN: draw to %d,%d  color %d\n", x, y, data % numc);
+            if (x < sx && y < sy)
+            {
+                scr_line(s, x, y, data % numc, -1, sx, sy);
+                dpoke(s, OLDCOL, x);
+                poke(s, OLDROW, y);
+            }
             break;
         case scr_cmd_fillto:
-            // TODO: emulate line fill
             sim65_dprintf(s, "SCREEN: special (fillto) @(%d, %d) color: %d  fcolor:%d",
                           x, y, data & 0xFF, data >> 8);
             atari_printf("SCREEN: fill to %d,%d  color %d, fill color %d\n",
                          x, y, (data & 0xFF) % numc, (data >> 8) % numc);
+            if (x < sx && y < sy)
+            {
+                scr_line(s, x, y, (data & 0xFF) % numc, (data >> 8) % numc, sx, sy);
+                dpoke(s, OLDCOL, x);
+                poke(s, OLDROW, y);
+            }
             break;
     }
-    if (x < 0 || x >= sx || y < 0 || y >= sy)
-        r->y = -1;
-    else
-        r->y = 0;
+    // Cursor out of range error
+    r->y = (x < 0 || x >= sx || y < 0 || y >= sy) ? 141 : 1;
 }
 
 // Utility functions

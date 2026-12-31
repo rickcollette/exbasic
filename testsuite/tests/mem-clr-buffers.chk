@@ -1,0 +1,12 @@
+Name: CLR keeps declared strings usable
+Test: run
+Output:
+HELLO759
+WORLD
+[]000
+ABCDEFGHIJ
+AGAIN
+42
+[]0
+0123456789
+END

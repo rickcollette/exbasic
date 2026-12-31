@@ -5,5 +5,5 @@ library exbasic-cart.lib
 extension .rom
 memtop $9C1F
 clear-optimization-regions
-optimization-region ROM JUMPTAB RUNTIME BYTECODE CODE ALIGNDATA INTERP@load DATA@load
-optimization-region RAM HEAP HEAPA DATA BSS ENDMARK
+optimization-region ROM JUMPTAB RUNTIME BYTECODE BUFINIT CODE ALIGNDATA INTERP@load DATA@load
+optimization-region RAM DATA BSS HEAPA ENDMARK

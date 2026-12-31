@@ -900,12 +900,7 @@ bool exb_E_TYPED_DIM(parse &s)
         s.add_text(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
         return true;
     }
-    auto buffer = var_symbol(key) + "_buffer";
-    s.emit_tok("TOK_VAR_SADDR");
-    s.emit_varn(key);
-    s.emit_tok("TOK_NUM");
-    s.emit_word(buffer + (var_type == VT_STRING ? "+1" : "+2"));
-    s.emit_tok("TOK_DPOKE");
+    // The variable is linked with the address of its buffer
     s.add_text(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
     return true;
 }
@@ -2633,9 +2628,8 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
             if(offset > 65535)
                 return "FUNC '" + entry.first + "' frame exceeds 65535 bytes";
         }
-        // Even an empty routine owns a distinct frame, which keeps collision
-        // accounting and recursion-capacity reporting honest.
-        f.frame_size = offset ? offset : 2;
+        // A FUNC without variables does not need a frame
+        f.frame_size = offset;
     }
 
     const std::string prefix = "eb_frame_";
@@ -2655,6 +2649,11 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
             auto name = code[i + 1].get_str().substr(prefix.size());
             auto &f = s.funcs[name];
             int line = code[i].linenum();
+            if(!f.frame_size)
+            {
+                i++;
+                continue;
+            }
             tok(enter ? "TOK_FRAME_ENTER" : "TOK_FRAME_LEAVE", line);
             word(f.frame_size, line);
             i++;
@@ -2783,6 +2782,57 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
     }
     code.swap(out);
     return std::string();
+}
+
+void exb_screen_memory(parse &s, bool module_mode, unsigned &gap, unsigned &pages)
+{
+    // Bytes from the MEMTOP of each graphics mode to RAMTOP, the largest of
+    // the ones with and without text window (measured in the XL OS).
+    static const unsigned mode_gap[16] = {993,  675,  425,  435,  697,  1177, 2185, 4201,
+                                          8139, 8139, 8139, 8139, 1155, 665,  4297, 8139};
+    // FUNCs that can be executed with a frame active.  In a module, the
+    // callers are not known.
+    std::set<std::string> framed;
+    for(const auto &f : s.funcs)
+        if(module_mode || f.second.frame_size)
+            framed.insert(f.first);
+    for(bool changed = true; changed;)
+    {
+        changed = false;
+        for(const auto &caller : s.call_graph)
+            if(framed.count(caller.first))
+                for(const auto &callee : caller.second)
+                    changed = framed.insert(callee).second || changed;
+    }
+    std::string routine;
+    const auto &code = s.full_code();
+    for(size_t i = 0; i < code.size(); i++)
+    {
+        if(code[i].is_label())
+        {
+            auto name = codew(code[i]).get_str();
+            const std::string prefix = s.label_prefix;
+            if(name.compare(0, prefix.size(), prefix) == 0 &&
+               s.funcs.count(name.substr(prefix.size())))
+                routine = name.substr(prefix.size());
+            continue;
+        }
+        bool screen = code[i].is_tok("TOK_GRAPHICS");
+        if((!screen && !code[i].is_tok("TOK_PMGRAPHICS")) || !framed.count(routine))
+            continue;
+        int mode = -1;
+        if(i && code[i - 1].is_tok("TOK_0"))
+            mode = 0;
+        else if(i && code[i - 1].is_tok("TOK_1"))
+            mode = 1;
+        else if(i > 1 && (code[i - 2].is_tok("TOK_BYTE") || code[i - 2].is_tok("TOK_NUM")) &&
+                (code[i - 1].is_byte() || code[i - 1].is_word()))
+            mode = code[i - 1].get_val();
+        if(screen)
+            gap = std::max(gap, mode_gap[mode < 0 ? 8 : mode & 15]);
+        else if(mode != 0)
+            pages = std::max(pages, mode == 1 || mode < 0 ? 8u : 4u);
+    }
 }
 
 std::string exb_common_table(parse &s)

@@ -85,7 +85,7 @@ ENDFUNC
         memory_source = root / "startup-memory.bas"
         memory_source.write_text(
             """\
-Count = 3
+Count = PEEK(20)
 DIM FixedText AS STRING(16)
 DIM Dynamic(Count) BYTE
 DIM Bytes(7) BYTE

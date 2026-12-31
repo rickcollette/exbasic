@@ -755,7 +755,7 @@ extension .xex
 memtop $BC1F
 reserve-top 0
 run-workspace $0600 $0100
-optimization-region MAIN JUMPTAB HEAP RUNTIME DATA BYTECODE CODE ALIGNDATA BSS HEAPA ENDMARK
+optimization-region MAIN JUMPTAB RUNTIME DATA BYTECODE BUFINIT CODE ALIGNDATA BSS HEAPA ENDMARK
 ```
 
 ```
@@ -766,8 +766,8 @@ library exbasic-cart.lib
 extension .rom
 memtop $9C1F
 clear-optimization-regions
-optimization-region ROM JUMPTAB RUNTIME BYTECODE CODE ALIGNDATA INTERP@load DATA@load
-optimization-region RAM HEAP HEAPA DATA BSS ENDMARK
+optimization-region ROM JUMPTAB RUNTIME BYTECODE BUFINIT CODE ALIGNDATA INTERP@load DATA@load
+optimization-region RAM DATA BSS HEAPA ENDMARK
 ```
 
 The language itself is defined by the syntax files, so a new target can
@@ -805,14 +805,14 @@ The segments of `MAIN`, in memory order:
 | Segment     | Contents                                                          |
 |-------------|-------------------------------------------------------------------|
 | `JUMPTAB`   | the interpreter jump table, page aligned                          |
-| `HEAP`      | the program variables, in the page of the jump table if they fit  |
 | `RUNTIME`   | the interpreter routines                                          |
 | `DATA`      | the interpreter data                                              |
 | `BYTECODE`  | the program bytecode and machine code (see `-s`)                  |
+| `BUFINIT`   | addresses and capacities of the declared buffers (optional)       |
 | `CODE`      | code of assembly modules linked with the program, `DATA ... ROM` arrays |
 | `ALIGNDATA` | page aligned data (optional)                                      |
-| `BSS`       | uninitialized runtime data, like the `FUNC` frame stack and P/M state |
-| `HEAPA`     | the variables, when they don't fit in the jump table page         |
+| `BSS`       | uninitialized runtime data, like the P/M state                    |
+| `HEAPA`     | the program variables and declared buffers                        |
 | `ENDMARK`   | the label `EXB_FREE`: start of the free memory                    |
 
 Arrays and strings are allocated at run time from `EXB_FREE` up to

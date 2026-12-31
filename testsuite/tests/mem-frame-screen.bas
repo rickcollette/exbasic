@@ -1,0 +1,33 @@
+' Opening the screen inside a FUNC keeps its frame (BUG-52, BUG-53)
+GRAPHICS 0
+PRINT "SUM "; DRAWIT(1000)
+PRINT "SUM "; SPRITES(500)
+PRINT "SUM "; OUTER(3)
+GRAPHICS 0
+PRINT FRE() > 20000
+
+FUNC DRAWIT(V)
+  A = V + 1 : B = V + 2 : C = V + 3
+  GRAPHICS 8+16
+  COLOR 1 : PLOT 0,0
+  RETURN A + B + C
+ENDFUNC
+
+FUNC SPRITES(V)
+  A = V + 1 : B = V + 2 : C = V + 3
+  PMGRAPHICS 1
+  MSET PMADR(0), 1024, 255
+  PMGRAPHICS 0
+  RETURN A + B + C
+ENDFUNC
+
+' The frame is of the caller
+FUNC OUTER(V)
+  A = V * 100
+  OPENIT(7)
+  RETURN A + V
+ENDFUNC
+
+FUNC OPENIT(M)
+  GRAPHICS M
+ENDFUNC

@@ -1,0 +1,12 @@
+Name: Opening the screen in a FUNC keeps its frame
+Test: run
+Output:
+SCREEN: set graphics 0 with text window
+SUM SCREEN: set graphics 8
+SCREEN: plot 0,0  color 1
+3006
+SUM 1506
+SUM SCREEN: set graphics 7 with text window
+303
+SCREEN: set graphics 0 with text window
+1

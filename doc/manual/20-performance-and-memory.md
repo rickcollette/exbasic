@@ -458,13 +458,14 @@ An executable is loaded at the start address, `$2000` by default (see
 [-S](19-compiler-reference.md#-s)).  From there up, memory holds:
 
 1. the interpreter jump table (2 bytes for each bytecode instruction the
-   program uses) and relocatable globals that fit its remaining page;
+   program uses);
 2. the runtime: the routines of the instructions and statements the
    program uses, and nothing else;
 3. the bytecode and machine code of the program, including the `DATA`
    arrays;
 4. runtime data and frame bookkeeping;
-5. the variables, when they did not fit in the jump table page;
+5. the variables and the declared `STRING(n)`, `TEXT(n)` and `BLOB(n)`
+   buffers, that are not stored in the file;
 6. then free memory between the upward-growing heap at `EXB_FREE` and
    downward-growing active function frames below the effective ceiling.
 

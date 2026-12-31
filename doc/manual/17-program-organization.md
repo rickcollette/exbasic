@@ -40,7 +40,8 @@ A program ends when:
 - it executes `END` (see [END](06-control-flow.md#end)), or
 - execution reaches the end of the main code.
 
-The program closes the I/O channels 1 to 7 and turns the sound off.  An
+The program closes the I/O channels 1 to 7, turns the sound and the display
+list interrupts off, and gives the OS its `MEMTOP` value back.  An
 `.XEX` program then returns to DOS.  A runtime error (see
 [Appendix B](B-error-messages.md#runtime-errors)) ends the program in the
 same way, after printing its message.
@@ -343,16 +344,20 @@ Rules:
 
 - A program can have only one `COMMON` statement, and it can't be inside a
   `FUNC`.
-- Put `COMMON` at the start of the program, before any `DIM` or string
-  assignment.  The values wait in the buffer below `MEMTOP` until `COMMON`
-  executes, and arrays or strings created before that can overwrite them.
+- Put `COMMON` at the start of the program.  The values wait in the buffer
+  below `MEMTOP` until `COMMON` executes: until then `MEMTOP` is lower, so the
+  program can't use that memory and [FRE()](16-memory-and-machine-code.md#fre)
+  gives less.
+- A string that does not fit in the variable that receives it, declared as
+  `STRING(n)`, is cut.
 - A string variable that was never assigned is passed as an empty string.
 
 Memory used by the buffer: 2 bytes for each `WORD`/`UWORD`, 4 bytes for each
 `LONG`, 6 bytes for each
-floating point variable and 256 bytes for each string.  The loaded program
-must not use that memory, which is no problem for exBASIC programs that
-execute `COMMON` first.
+floating point variable and 256 bytes for each string.  If the buffer does not
+fit above the arrays and strings of the first program, `RUN` stops with error
+2.  If the loaded program does not fit below the buffer, it stops with
+`ERROR- 19`.
 
 **Example.** The first program sets the values and runs the second:
 
@@ -412,10 +417,13 @@ CLR
 
 After `CLR`:
 
-- all integer and floating point variables are 0, including the counters
-  of `FOR` loops and the private variables of functions;
+- all integer and floating point global variables are 0, including the
+  counters of `FOR` loops;
 - all string variables are empty, and the 257 heap bytes of each one are
   freed;
+- the declared `STRING(n)`, `TEXT(n)` and `BLOB(n)` variables are empty, or 0
+  in a `BLOB`, and can be used again;
+- the variables of the imported modules are cleared too;
 - all arrays created with `DIM` are freed; they can't be used until their
   `DIM` statement executes again.
 
@@ -449,8 +457,10 @@ SCORE=0
 MAP(1)=0
 ```
 
-Don't use `CLR` inside a `FOR` loop or a function that must continue
-after it: the loop counter and the function's variables are cleared too.
+Don't use `CLR` inside a `FOR` loop: the loop counter is cleared too.  In a
+`FUNC`, the parameters and the private variables of the functions being
+executed are kept, except the parameters that are references (`BYREF`) to
+a dynamic array or string, as that memory is freed.
 
 ### END
 
