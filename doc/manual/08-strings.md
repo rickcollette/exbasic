@@ -9,8 +9,8 @@ and removing spaces, comparing strings, the other string functions, and
 how much memory strings use.
 
 For text whose declared capacity must exceed 255 bytes, use `TEXT(n)`. TEXT
-has a 16-bit length and supports printing, comparison, concatenation and
-slicing:
+has a 16-bit length and supports printing, `INPUT`, comparison, concatenation,
+slicing and `INSTR`:
 
 ```basic
 DIM Page AS TEXT(4096)
@@ -310,7 +310,8 @@ EMPTY < A
 1
 ```
 
-A string can only be compared with another string.  A string alone is not
+A string can only be compared with another string or a `TEXT`: with
+`DIM T AS TEXT(500)`, `T = "YES"` and `Name$ < T` are correct.  A string alone is not
 a condition: write `IF Name$ <> ""` or `IF LEN(Name$)`.
 
 ## String functions
@@ -395,7 +396,7 @@ STR$(number)
 ```
 (no abbreviation)
 
-For an integer, the result has the digits of the number, with a `-` sign
+For an integer (`WORD`, `UWORD` or `LONG`), the result has the digits of the number, with a `-` sign
 for negative numbers and no spaces: `STR$(-32768)` is `"-32768"`.  For a
 floating point number, the result is the same text that `PRINT` shows
 (see [chapter 9](09-floating-point.md#printing-format)).
@@ -552,6 +553,7 @@ Searches a string inside another.
 
 ```
 INSTR(text$, find$ [, start])
+INSTR(text, find$ [, start])
 ```
 (no abbreviation)
 
@@ -560,7 +562,7 @@ searching from position _start_ (1 if not given).  The result is 0 if
 _find$_ is not found.  If _find$_ is empty, the result is _start_.  A
 _start_ of 0 or less is taken as 1; a _start_ after the end of _text$_
 gives 0.  The search is case sensitive; use `UCASE$` on both strings to
-ignore case.
+ignore case.  _text_ is a `TEXT` variable, where positions can be over 255.
 
 ```basic
 ' Find all the commas of a list

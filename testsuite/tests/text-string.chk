@@ -1,0 +1,14 @@
+Name: TEXT with strings
+Test: run
+Input:
+WORLD
+.
+Output:
+T=HELLO!
+100111001
+34010140
+[WORLD]5
+01000
+303 301 260 0 0
+1010
+OK

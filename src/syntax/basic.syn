@@ -437,7 +437,10 @@ EMIT_PUSH:
 
 # Index of a word or string array: address = base + 2 * index
 ARRAY_WORD_INDEX:
-        EMIT_PUSH PAR_EXPR emit { TOK_USHL, TOK_ADD }
+        EMIT_PUSH INDEX_EXPR emit { TOK_USHL, TOK_ADD }
+
+INDEX_EXPR:
+        PAR_EXPR
 
 # Word Arrays
 ARRAY_WORD_ADDR:
@@ -451,9 +454,9 @@ ARRAY_UWORD_ADDR:
 
 # LONG array address = base + four times the element index.
 ARRAY_LONG_ADDR:
-        emit { TOK_VAR_LOAD, VT_ARRAY_LONG } E_VAR_SEARCH EMIT_PUSH PAR_EXPR \
+        emit { TOK_VAR_LOAD, VT_ARRAY_LONG } E_VAR_SEARCH EMIT_PUSH INDEX_EXPR \
              emit { TOK_USHL, TOK_USHL, TOK_ADD }
-        emit { TOK_NUM, VT_ARRAY_LONG } E_LABEL EMIT_PUSH PAR_EXPR \
+        emit { TOK_NUM, VT_ARRAY_LONG } E_LABEL EMIT_PUSH INDEX_EXPR \
              emit { TOK_USHL, TOK_USHL, TOK_ADD }
 
 # String Arrays
@@ -462,8 +465,8 @@ ARRAY_STRING_ADDR:
 
 # Byte Arrays
 ARRAY_BYTE_ADDR: variable name
-        emit { TOK_VAR_LOAD, VT_ARRAY_BYTE } E_VAR_SEARCH EMIT_PUSH PAR_EXPR emit TOK_ADD
-        emit { TOK_NUM, VT_ARRAY_BYTE } E_LABEL EMIT_PUSH PAR_EXPR emit TOK_ADD
+        emit { TOK_VAR_LOAD, VT_ARRAY_BYTE } E_VAR_SEARCH EMIT_PUSH INDEX_EXPR emit TOK_ADD
+        emit { TOK_NUM, VT_ARRAY_BYTE } E_LABEL EMIT_PUSH INDEX_EXPR emit TOK_ADD
 
 # DIM
 DIM_MORE: comma
@@ -535,6 +538,13 @@ GETK_EXPR:
 C_EXPR: comma followed by an expression
         "," EMIT_PUSH EXPR
 
+# An address or another value of 16 bits
+WORD_VALUE:
+        EXPR
+
+C_WORD_VALUE: comma followed by an expression
+        "," EMIT_PUSH WORD_VALUE
+
 # Comma followed by an expression, shared to reduce the parser size
 COMMA_EXPR:
         "," EXPR
@@ -589,11 +599,11 @@ STATEMENT: statement
         "GEt" GETK_EXPR
         "PUt" IO_CHAN_OPT EXPR emit TOK_PUT IO_CHAN0
         "CLS" IO_CHAN_OPT_NOCOMMA emit { TOK_BYTE_PUT, ATCLS } IO_CHAN0
-        "Poke"  EXPR emit TOK_SADDR COMMA_EXPR emit TOK_POKE
-        "Dpoke" EXPR emit TOK_SADDR COMMA_EXPR emit TOK_DPOKE
-        "MSet"  EXPR C_EXPR C_EXPR emit TOK_MSET
-        "Move"  EXPR C_EXPR C_EXPR emit TOK_MOVE
-        "-move" EXPR C_EXPR C_EXPR emit TOK_NMOVE
+        "Poke"  WORD_VALUE emit TOK_SADDR "," WORD_VALUE emit TOK_POKE
+        "Dpoke" WORD_VALUE emit TOK_SADDR "," WORD_VALUE emit TOK_DPOKE
+        "MSet"  WORD_VALUE C_WORD_VALUE C_EXPR emit TOK_MSET
+        "Move"  WORD_VALUE C_WORD_VALUE C_WORD_VALUE emit TOK_MOVE
+        "-move" WORD_VALUE C_WORD_VALUE C_WORD_VALUE emit TOK_NMOVE
         "DO" E_EOL emit LT_DO_LOOP E_PUSH_LT
         "Loop" E_EOL emit TOK_JUMP E_POP_LOOP
         "Repeat" E_EOL emit LT_REPEAT E_PUSH_LT

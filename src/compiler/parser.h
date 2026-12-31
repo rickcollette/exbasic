@@ -460,9 +460,14 @@ class parse
     // FRE follows an arithmetic operator (see E_FRE_INT)
     bool fre_arith = false;
     size_t block_error_pos = 0;
+    // Last error that is a complete message, see loop_error
+    std::string message;
+    size_t message_pos = 0;
     bool loop_error(std::string str)
     {
         // Loop error takes precedence over all other errors
+        message = str;
+        message_pos = pos;
         saved_errors.clear();
         saved_errors.emplace(lvl, str);
         max_pos = pos;

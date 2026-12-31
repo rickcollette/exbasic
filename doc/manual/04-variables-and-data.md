@@ -7,7 +7,7 @@
 | `WORD` | none or `AS WORD` | -32768 to 32767 | 2 bytes | 0 |
 | `UWORD` | `AS UWORD` | 0 to 65535 | 2 bytes | 0 |
 | `LONG` | `AS LONG` | -2147483648 to 2147483647 | 4 bytes | 0 |
-| Floating point | `%` | about ±1E-98 to ±1E+98, 9 to 10 digits | 6 bytes | 0 |
+| Floating point | `%` or `AS FLOAT` | about ±1E-98 to ±1E+98, 9 to 10 digits | 6 bytes | 0 |
 | String | `$` | 0 to 255 characters | 2 bytes, plus 257 bytes once assigned | empty string |
 | Bounded string | `AS STRING(n)` | 0 to `n` characters | 2-byte descriptor plus `n + 2` static bytes | empty string |
 | Large text | `AS TEXT(n)` | 0 to `n` characters | 2-byte descriptor plus `n + 4` static bytes | empty text |
@@ -34,9 +34,9 @@ DIM Total AS LONG
 ```
 
 All three types use two's-complement wraparound. Mixing `WORD` and `UWORD`
-produces `LONG`; any integer expression containing `LONG` produces `LONG`.
-Use `CWORD`, `CUWORD`, or `CLONG` when an assignment changes signedness or
-narrows a value. See [Integer types](05-expressions.md#integer-types).
+values produces `LONG`; any integer expression containing `LONG` produces
+`LONG`. Use `CWORD`, `CUWORD`, or `CLONG` when an assignment changes
+signedness or narrows a value. See [Integer types](05-expressions.md#integer-types).
 
 Integer arithmetic wraps around: adding 1 to 32767 gives -32768, with no
 error (see [Integer arithmetic](05-expressions.md#integer-arithmetic)).
@@ -102,6 +102,27 @@ HELLO, WORLD has 12 characters
 
 [Chapter 8](08-strings.md) describes strings in detail.
 
+### Names with AS
+
+A variable declared with `AS` is used without a suffix, whatever its type:
+
+```basic
+DIM Speed AS FLOAT
+DIM Address AS UWORD
+Speed = 2.5
+Address = 40000
+PRINT Speed * 2; " "; Address + 1
+```
+
+Output:
+
+```
+5 40001
+```
+
+`Speed` and `Speed%` are two different variables, but don't use both in a
+program: it is hard to read.
+
 ### Bounded strings, large text, and binary blobs
 
 Use an `AS` declaration when storage must have a known capacity:
@@ -117,8 +138,8 @@ Assignments known only at run time are cut to the destination capacity. A
 constant that cannot fit is rejected by the compiler.
 
 `TEXT(n)` uses 16-bit lengths and indexes for textual data beyond 255 bytes.
-It supports `LEN`, comparisons, slicing, concatenation, `PRINT`, and
-`BYREF`/`CONST` parameters. `STRING` widens to `TEXT` automatically. Narrow
+It supports `LEN`, comparisons, also with strings, slicing, concatenation,
+`PRINT`, `INPUT`, `INSTR`, and `BYREF`/`CONST` parameters. `STRING` widens to `TEXT` automatically. Narrow
 explicitly with `TOSTRING`; the destination capacity controls truncation.
 
 `TEXT(n)` and `BLOB(n)` capacities may be up to 65533, subject to the target's
@@ -212,7 +233,7 @@ given by its suffix.
 | Target | Allowed values | Notes |
 | --- | --- | --- |
 | `WORD` variable or array element | `WORD`, or an explicit `CWORD(...)` conversion | Convert floating point with `INT`; convert `UWORD`/`LONG` explicitly. |
-| `UWORD` variable or array element | `UWORD`, or an explicit `CUWORD(...)` conversion | Signedness-changing assignments are explicit. |
+| `UWORD` variable or array element | `UWORD`, a constant, or an explicit `CUWORD(...)` conversion | Signedness-changing assignments are explicit. |
 | `LONG` variable or array element | `LONG`, `WORD`, or `UWORD` | 16-bit integers widen automatically. |
 | Byte array element | Integer expression | Only the low 8 bits are stored: 300 is stored as 44, -1 as 255. |
 | Floating point variable or array element | Floating point or integer expression | Integers are converted to floating point. |
@@ -254,7 +275,7 @@ ATARI 800 1
 ```
 
 ### INC
-Adds 1 to an integer variable or word array element.
+Adds 1 to an integer variable or an element of an integer array.
 
 ```
 INC var
@@ -262,9 +283,9 @@ INC var
 Abbreviation: none
 
 `INC var` is the same as `var = var + 1`, but shorter and faster.  `var` must
-be an integer variable or an element of a word array; byte arrays and
-floating point variables are not allowed.  Like other arithmetic, `INC`
-wraps around: `INC` on 32767 gives -32768.  If the variable does not exist
+be a `WORD`, `UWORD` or `LONG` variable, or an element of an array of these
+types; byte arrays and floating point variables are not allowed.  Like other
+arithmetic, `INC` wraps around: `INC` on 32767 gives -32768 in a `WORD`.  If the variable does not exist
 yet, `INC` creates it, so it becomes 1.
 
 ```basic
@@ -283,7 +304,7 @@ Output:
 ```
 
 ### DEC
-Subtracts 1 from an integer variable or word array element.
+Subtracts 1 from an integer variable or an element of an integer array.
 
 ```
 DEC var
@@ -291,8 +312,7 @@ DEC var
 Abbreviation: `DE.`
 
 `DEC var` is the same as `var = var - 1`, but shorter and faster.  The same
-rules as `INC` apply: `var` must be an integer variable or a word array
-element, and `DEC` on -32768 gives 32767.
+rules as `INC` apply, and `DEC` on -32768 gives 32767 in a `WORD`.
 
 ```basic
 DIM Lives(1)

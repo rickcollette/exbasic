@@ -62,6 +62,17 @@ All notable changes to exBASIC are documented here.
   `/` with powers of two, products by constants, and `FOR` loops with constants.
 - `-optimize:size` and `-optimize:headroom` also try the program without machine
   code. The default does not, as such programs are slower.
+- `LONG` and `UWORD` values work in any place of an expression, in any order:
+  `PRINT "L="; L`, `1 + U`, `STR$(L)`, `ABS(L)`, `IF L`, `INC L`, `A% = L`,
+  `INPUT L`, `PEEK(U)` and `Table(U)`. `FOR` accepts `UWORD` counters.
+- Mixing `UWORD` with a `WORD` or a negative constant is always `LONG`, as
+  documented: `U > -1` was false with `U = 40000`. In an expression with a
+  `LONG`, all the operations are `LONG`, also between parentheses.
+- `TEXT` can be compared with strings, read with `INPUT`, searched with `INSTR`
+  and printed with other values.
+- `DIM X AS FLOAT`, and the parameters, private variables and results declared
+  `AS FLOAT` are used without the `%`.
+- The compiler explains the missing conversions between integer types.
 - `LONG` values print 7 times faster, multiply 4 times faster and divide 3 times
   faster. Copying `TEXT`, `RIGHT$`, `MID$` and `LTRIM$` are also faster.
 - `LONG` uses 10 bytes of page zero, below $CB, and, without floating point,

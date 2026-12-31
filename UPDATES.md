@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 130 DONE, 1 REJECTED, 4 TODO.
+Work on branch `updates-implementation`. 134 DONE, 1 REJECTED.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -27,21 +27,21 @@ Work on branch `updates-implementation`. 130 DONE, 1 REJECTED, 4 TODO.
 | BUG-14 | DONE | 31dd26f | cli-tests.py memory report: equal to FRE() + 1 in 4 modes |
 | BUG-15 | DONE | 31dd26f | cli-tests.py startup need: 4 programs with a DIM that is skipped |
 | BUG-16 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-17 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-18 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-19 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-20 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-21 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-17 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-18 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-19 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-20 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-21 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-22 | DONE | 31dd26f | cli-tests.py memory report compares with the label file of the program written |
-| BUG-23 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py checks the files left |
+| BUG-23 | DONE | a8c301c | In the BUG-03 commit a8c301c; cli-tests.py checks the files left |
 | BUG-24 | DONE | 31dd26f | cli-tests.py address options |
-| BUG-25 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py: test_link_error |
+| BUG-25 | DONE | a8c301c | In the BUG-03 commit a8c301c; cli-tests.py: test_link_error |
 | BUG-26 | DONE | bd91315 | cli-tests.py memory limits; Altirra shows MEMTOP $BC1F at the end |
 | BUG-27 | DONE | bd91315 | cli-tests.py memory limits |
 | BUG-28 | DONE | bd91315 | cli-tests.py memory limits |
 | BUG-29 | DONE | 25f8030 | err-const-result.bas |
 | BUG-30 | DONE | 25f8030 | fix-number-values.bas |
-| BUG-31 | TODO |  |  |
+| BUG-31 | DONE |  | typed-values.bas (U > -1); rule documented in ch. 5; fuzz-tests.py kinds mixed and localmixed against a model in Python |
 | BUG-32 | DONE | dbc2126 | test fix-nopen-full |
 | BUG-33 | DONE | 25f8030 | err-div-const.bas |
 | BUG-34 | DONE | 25f8030 | err-common-blob.bas |
@@ -51,15 +51,15 @@ Work on branch `updates-implementation`. 130 DONE, 1 REJECTED, 4 TODO.
 | BUG-38 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-39 | DONE | bd91315 | cli-tests.py module variables, fails before |
 | BUG-40 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-41 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-42 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-41 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-42 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-43 | DONE | 31dd26f | cli-tests.py address options |
 | BUG-44 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-45 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-46 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-47 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-48 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-49 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-45 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-46 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-47 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-48 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-49 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-50 | DONE | dbc2126 | Altirra: repeated bit in 319 of 400 values before, 188 now |
 | BUG-51 | DONE | dbc2126 | FP_CMP compares the bytes, no subtraction. The ROM of Altirra gave the right result before, so the failure was not reproduced; test fix-fp-compare |
 | BUG-52 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
@@ -78,17 +78,17 @@ Work on branch `updates-implementation`. 130 DONE, 1 REJECTED, 4 TODO.
 | BUG-65 | DONE | dbc2126 | test fix-for-address |
 | BUG-66 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | INC-01 | DONE | 38d59f1 | frames, locals and results compile to machine code |
-| INC-02 | TODO |  |  |
-| INC-03 | TODO |  |  |
-| INC-04 | TODO |  |  |
+| INC-02 | DONE |  | typed-values, typed-input, typed-funcs, for-uword, err-long-word, err-word-uword, err-for-long; 120 random mixed programs in 6 modes. FOR with a LONG counter stays an error with a clear message |
+| INC-03 | DONE |  | text-string.bas: comparisons in both orders, INPUT, INSTR over 255, mixed PRINT |
+| INC-04 | DONE |  | typed-float.bas: DIM, parameters, LOCAL and results AS FLOAT without % |
 | INC-05 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | INC-08 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | INC-09 | DONE | ade0596 | long.asm replaced by 15 objects; less_ab gone |
-| INC-10 | DONE |  | land.asm, lor.asm and their native branches removed; coverage 120/120 |
-| INC-11 | DONE |  | EXE_DUP and the disabled block of MUL6 removed |
-| INC-12 | DONE |  | src/stack.inc defines the stacks, with asserts of their limits |
+| INC-10 | DONE | ade0596 | land.asm, lor.asm and their native branches removed; coverage 120/120 |
+| INC-11 | DONE | ade0596 | EXE_DUP and the disabled block of MUL6 removed |
+| INC-12 | DONE | ade0596 | src/stack.inc defines the stacks, with asserts of their limits |
 | INC-13 | DONE | 9bfde47 | err-integer-size: the message suggests 100000L and 100000.0 |
 | INC-14 | DONE | 9bfde47 | target atari-cart16 (16 KB), cli-tests test_big_cartridge; image runs in Altirra as 800 and 800XL. Pages are added if $9FFC would be 0. Banked cartridges are out of scope |
 | INC-15 | DONE | bd91315 | xframe.asm removed |
@@ -112,12 +112,12 @@ Work on branch `updates-implementation`. 130 DONE, 1 REJECTED, 4 TODO.
 | MEM-05 | DONE | d4664e5 | pi 3783 to 2848, joyas 3842 to 3285, nc 2852 to 2628 with -optimize:size; not in the default as it is slower |
 | MEM-06 | DONE | bd91315 | blob-io sample 6121 to 2033 bytes |
 | MEM-07 | DONE | d4664e5 | nat_exit in cold code: 3 bytes instead of 11 |
-| MEM-08 | DONE |  | nat_call from 4 cold calls: 6 bytes instead of 17 |
-| MEM-09 | DONE |  | forward branches of 2 bytes when the estimated distance fits |
+| MEM-08 | DONE | d4664e5 | nat_call from 4 cold calls: 6 bytes instead of 17 |
+| MEM-09 | DONE | d4664e5 | forward branches of 2 bytes when the estimated distance fits |
 | MEM-10 | DONE | 38d59f1 | FRAME_STRING: 4 bytes per string, was 24 |
 | MEM-11 | DONE | ade0596 | in longload.asm |
-| MEM-12 | DONE |  | high words at $0500-$057D without floating point, not in the cassette buffer (C: uses it) |
-| MEM-13 | DONE |  | work variables in page zero or BSS |
+| MEM-12 | DONE | ade0596 | high words at $0500-$057D without floating point, not in the cassette buffer (C: uses it) |
+| MEM-13 | DONE | ade0596 | work variables in page zero or BSS |
 | MEM-14 | DONE | bd91315 | io_reset shared |
 | MEM-15 | REJECTED | 511ab62 | measured: 95 bytes run only once (start 42, set_memtop 40 and needed again by GRAPHICS, start_memory 13), less 4 for a file segment: 0.25% of the 37,000 bytes free. The file does not get smaller, and a program could not be started again from DOS without loading it, that works now |
 | MEM-16 | DONE | 511ab62 | cli-tests test_module_parts: the .o is a library with a part for each function, only the used ones are linked; module names not declared are private |
@@ -126,24 +126,24 @@ Work on branch `updates-implementation`. 130 DONE, 1 REJECTED, 4 TODO.
 | CPU-02 | DONE | 38d59f1 | Z=F(X) 1921 to 1163 cycles as bytecode; FRAME_LOAD, STORE, POP and DPOKE |
 | CPU-03 | DONE | 38d59f1 | 200 appends in a FUNC: 904000 to 127446 cycles |
 | CPU-04 | DONE | ade0596 | TEXT benchmark 1575335 to 703369 cycles |
-| CPU-05 | DONE |  | PRINT of 1234567L about 26000 to 3650 cycles (BCD) |
-| CPU-06 | DONE |  | 1234567L*7L 2385 to 540 cycles; divide 4180 to 1240 |
-| CPU-07 | DONE |  | RIGHT$ of 60 characters, with assignment: 4960 to 3550 cycles |
-| CPU-08 | DONE |  | with CPU-09 and 10: loop with byte comparisons 684862 to 621808 cycles without native code |
-| CPU-09 | DONE |  | see CPU-08 |
-| CPU-10 | DONE |  | see CPU-08 |
+| CPU-05 | DONE | ade0596 | PRINT of 1234567L about 26000 to 3650 cycles (BCD) |
+| CPU-06 | DONE | ade0596 | 1234567L*7L 2385 to 540 cycles; divide 4180 to 1240 |
+| CPU-07 | DONE | ade0596 | RIGHT$ of 60 characters, with assignment: 4960 to 3550 cycles |
+| CPU-08 | DONE | ade0596 | with CPU-09 and 10: loop with byte comparisons 684862 to 621808 cycles without native code |
+| CPU-09 | DONE | ade0596 | see CPU-08 |
+| CPU-10 | DONE | ade0596 | see CPU-08 |
 | CPU-11 | DONE | d4664e5 | Z=PEEK(1536) 66 to 53 cycles, DPOKE 75 to 55, with the loop |
-| CPU-12 | DONE |  | PEEK(a)+256*PEEK(a+1): 287 to 87 cycles, 1377 to 1189 bytes |
-| CPU-13 | DONE |  | X MOD 16: 454 to 83 cycles, 1506 to 1202 bytes; new MOD_POW2 |
-| CPU-14 | DONE |  | X/256: 215 to 97 cycles; X/2 110 to 90 with 2 bytes less per use, a subroutine instead of inline |
-| CPU-15 | DONE |  | X*10: 233 to 108 cycles; X*40 to 122 |
-| CPU-16 | DONE |  | IF X>2 AND Y<7: 103 to 82 cycles, also in bytecode |
-| CPU-17 | DONE |  | IF X=-1: 86 to 57 cycles |
-| CPU-18 | DONE |  | Z=Z+5: 69 to 54 cycles, 14 bytes |
-| CPU-19 | DONE |  | IF X<0: 61 to 54 cycles |
-| CPU-20 | DONE |  | test program of nested loops 1666325 to 587780 cycles with the group; no pushes, 13 bytes per NEXT |
+| CPU-12 | DONE | d4664e5 | PEEK(a)+256*PEEK(a+1): 287 to 87 cycles, 1377 to 1189 bytes |
+| CPU-13 | DONE | d4664e5 | X MOD 16: 454 to 83 cycles, 1506 to 1202 bytes; new MOD_POW2 |
+| CPU-14 | DONE | d4664e5 | X/256: 215 to 97 cycles; X/2 110 to 90 with 2 bytes less per use, a subroutine instead of inline |
+| CPU-15 | DONE | d4664e5 | X*10: 233 to 108 cycles; X*40 to 122 |
+| CPU-16 | DONE | d4664e5 | IF X>2 AND Y<7: 103 to 82 cycles, also in bytecode |
+| CPU-17 | DONE | d4664e5 | IF X=-1: 86 to 57 cycles |
+| CPU-18 | DONE | d4664e5 | Z=Z+5: 69 to 54 cycles, 14 bytes |
+| CPU-19 | DONE | d4664e5 | IF X<0: 61 to 54 cycles |
+| CPU-20 | DONE | d4664e5 | test program of nested loops 1666325 to 587780 cycles with the group; no pushes, 13 bytes per NEXT |
 | CPU-21 | DONE | ade0596 | 10 bytes, highest use $C1; $CB-$D1 still free |
-| CPU-22 | DONE |  | sieve 27.1M to 24.7M cycles and 1486 to 1435 bytes, pi 3783 to 3649 bytes, nested loops 575k to 538k cycles; cli-tests test_zero_page_variables |
+| CPU-22 | DONE | 67e555d | sieve 27.1M to 24.7M cycles and 1486 to 1435 bytes, pi 3783 to 3649 bytes, nested loops 575k to 538k cycles; cli-tests test_zero_page_variables |
 | CPU-23 | DONE | dbc2126 | 1103 to 770 cycles per comparison, 37 bytes more |
 | CPU-24 | DONE | 38d59f1 | test func-local-reset |
 

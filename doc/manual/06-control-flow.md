@@ -212,9 +212,9 @@ NEXT [var]
 ```
 Abbreviations: `F.` for `FOR`, `T.` for `TO`, `S.` for `STEP`
 
-_var_ is the counter: an integer variable or an element of a `WORD` array,
-like `A(2)`.  It can't be a floating point variable or a `BYTE` array
-element. _start_, _limit_ and _step_ are integer expressions; if `STEP` is
+_var_ is the counter: a `WORD` or `UWORD` variable, or an element of a `WORD`
+array, like `A(2)`.  It can't be a `LONG` or floating point variable or a
+`BYTE` array element. _start_, _limit_ and _step_ are integer expressions; if `STEP` is
 not given, the step is 1.
 
 A `FOR` loop works like this:
@@ -297,6 +297,27 @@ LIMIT READ ONCE, I=4
 signed integer (-32768 to 32767).  Loops whose limit is at the end of the
 range work correctly: `FOR I = 32765 TO 32767` runs 3 times, and
 `FOR I = 0 TO -32768 STEP -16384` runs with 0, -16384 and -32768.
+
+**`UWORD` counters** go from 0 to 65535, and _start_ and _limit_ are `UWORD`
+expressions.  _step_ is still a `WORD`, so the loop can count down.  A loop
+ends when the counter would pass 65535 or 0:
+
+```basic
+DIM Address AS UWORD
+FOR Address = 65533 TO 65535
+  PRINT Address; " ";
+NEXT Address
+FOR Address = 40000 TO 0 STEP -20000
+  PRINT Address; " ";
+NEXT Address
+PRINT
+```
+
+Output:
+
+```
+65533 65534 65535 40000 20000 0 
+```
 
 **Nesting.** `FOR` loops can be nested; each one needs its own `NEXT`, and
 the inner loop must end before the outer one.  Each active `FOR` loop keeps

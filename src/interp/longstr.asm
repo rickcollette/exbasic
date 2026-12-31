@@ -23,81 +23,33 @@
 ; example, they cover modification of the file, and distribution when not
 ; linked into a combine executable.)
 
+; Converts a LONG to a string
+; ---------------------------
 
-; Prints a LONG
-; -------------
-
-        .import         putc, long_negate
-        .importzp       tmp1, tmp2, tmp3, long_hi, long_a, next_instruction
-
-digits  = tmp1          ; 5 bytes, BCD
-        .assert tmp2 = tmp1 + 2 .and tmp3 = tmp1 + 4, ldwarning, "tmp1 to tmp3 must be together"
+        .import         long_digits, line_buf
+        .importzp       tmp1, next_instruction
 
         .segment        "RUNTIME"
 
-; Converts to BCD, each bit doubles the digits and adds the bit
-.proc   EXE_PRINT_LONG
-        sta     long_a
-        stx     long_a+1
-        lda     long_hi
-        sta     long_a+2
-        lda     long_hi+1
-        sta     long_a+3
-        bpl     :+
+; The string is in the line buffer, as in INT_STR
+.proc   EXE_LONG_STR
+        jsr     long_digits
+        ldy     #0
+        bcc     :+
         lda     #'-'
-        jsr     putc
-        ldx     #long_a
-        jsr     long_negate
-:
-        lda     #0
+        sta     line_buf, y
+        iny
+:       ; From the last byte, without the zeros at the left
         ldx     #4
-:       sta     digits, x
-        dex
-        bpl     :-
-        ; Skip the high bytes that are 0
-        ldy     #32
-skip:   lda     long_a+3
-        bne     convert
-        ldx     long_a+2
-        stx     long_a+3
-        ldx     long_a+1
-        stx     long_a+2
-        ldx     long_a
-        stx     long_a+1
-        sta     long_a
-        tya
-        sec
-        sbc     #8
-        tay
-        bne     skip
-        beq     print
-
-convert:sed
-loop:   asl     long_a
-        rol     long_a+1
-        rol     long_a+2
-        rol     long_a+3
-        ldx     #$FB            ; -5, keeps the carry in the loop
-:       lda     <(digits-$FB), x
-        adc     <(digits-$FB), x
-        sta     <(digits-$FB), x
-        inx
-        bne     :-
-        dey
-        bne     loop
-        cld
-
-        ; Print from the last byte, without the zeros at the left
-print:  ldx     #4
-:       lda     digits, x
+:       lda     tmp1, x
         bne     first
         dex
         bne     :-
-        lda     digits
+        lda     tmp1
 first:  cmp     #$10
         bcs     two
         bcc     one
-next:   lda     digits, x
+next:   lda     tmp1, x
 two:    pha
         lsr
         lsr
@@ -109,16 +61,18 @@ one:    and     #$0F
         jsr     digit
         dex
         bpl     next
+        sty     line_buf - 1
+        lda     #<(line_buf - 1)
+        ldx     #>(line_buf - 1)
         jmp     next_instruction
 
 digit:  ora     #'0'
-        stx     long_a
-        jsr     putc
-        ldx     long_a
+        sta     line_buf, y
+        iny
         rts
 .endproc
 
         .include "deftok.inc"
-        deftoken "PRINT_LONG"
+        deftoken "LONG_STR"
 
 ; vi:syntax=asm_ca65

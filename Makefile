@@ -245,23 +245,29 @@ BASE_AS_SRC=\
     src/interp/clearmem.asm\
     src/interp/absneg.asm\
     src/interp/addsub.asm\
+    src/interp/longabs.asm\
     src/interp/longadd.asm\
     src/interp/longand.asm\
     src/interp/longbss.asm\
     src/interp/longcmp.asm\
     src/interp/longconv.asm\
+    src/interp/longdec.asm\
+    src/interp/longdig.asm\
     src/interp/longdiv.asm\
     src/interp/longeq.asm\
     src/interp/longexor.asm\
     src/interp/longload.asm\
     src/interp/longlow.asm\
     src/interp/longmul.asm\
+    src/interp/longinc.asm\
     src/interp/longneg.asm\
     src/interp/longor.asm\
-    src/interp/longprt.asm\
+    src/interp/longsgn.asm\
     src/interp/longstk.asm\
     src/interp/longstor.asm\
+    src/interp/longstr.asm\
     src/interp/longsub.asm\
+    src/interp/longval.asm\
     src/interp/longvar.asm\
     src/interp/asc.asm\
     src/interp/bitand.asm\
@@ -346,6 +352,9 @@ BASE_AS_SRC=\
     src/interp/strtmp.asm\
     src/interp/textcat.asm\
     src/interp/textcmp.asm\
+    src/interp/textcmps.asm\
+    src/interp/textinst.asm\
+    src/interp/ufor.asm\
     src/interp/textcopy.asm\
     src/interp/textslice.asm\
     src/interp/textstr.asm\
@@ -416,6 +425,7 @@ RUNTIME_AS_SRC=\
     src/interp/atarifp/fp_intfp.asm\
     src/interp/atarifp/fp_ipow.asm\
     src/interp/atarifp/fp_load.asm\
+    src/interp/atarifp/fp_long.asm\
     src/interp/atarifp/fp_log.asm\
     src/interp/atarifp/fp_log10.asm\
     src/interp/atarifp/fp_mul.asm\
@@ -498,6 +508,7 @@ COMPILER_SRC=\
 	parser.cc\
 	parser-actions.cc\
 	parser-exbasic.cc\
+	parser-types.cc\
 	native.cc\
 	peephole.cc\
 	target.cc\

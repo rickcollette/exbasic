@@ -648,8 +648,8 @@ are copied to the normal output names without rebuilding it. A selection
 message can look like:
 
 ```
-Using machine code only for the code that runs often, without extended instructions (3904 bytes instead of 5467).
-Using machine code only where it saves time, without extended instructions (2995 bytes instead of 5071).
+Using machine code only for the code that runs often, without extended instructions (MAIN uses 3551 bytes instead of 4525).
+Using machine code only where it saves time, without extended instructions (MAIN uses 3303 bytes instead of 4752).
 ```
 
 Use `-optimize:size`, `-optimize:speed`, or `-optimize:headroom` to change

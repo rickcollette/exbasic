@@ -134,8 +134,8 @@ the CIO and device activity of the simulated programs.
 Random programs
 ---------------
 
-`testsuite/fuzz-tests.py` generates programs with integer, `LONG`, `UWORD` and
-string expressions, loops, and private strings in a `FUNC`.  It compiles each
+`testsuite/fuzz-tests.py` generates programs with integer, `LONG`, `UWORD`,
+mixed and string expressions, loops, and private strings in a `FUNC`.  It compiles each
 one in several modes and compares the output with a model of the program in
 Python, or with the unoptimized bytecode.  `make test` runs a few programs with
 fixed seeds; use more after changing the optimizer, the parser or the runtime:

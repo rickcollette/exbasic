@@ -1,0 +1,12 @@
+' INPUT of LONG, UWORD and AS FLOAT variables
+DIM L AS LONG
+DIM U AS UWORD
+DIM F AS FLOAT
+DIM A(2) AS LONG
+FOR I = 1 TO 12
+  L = 7 : INPUT ; L : PRINT "L ";L;" ";ERR()
+NEXT
+FOR I = 1 TO 6
+  U = 7 : INPUT ; U : PRINT "U ";U;" ";ERR()
+NEXT
+INPUT ; A(1), F : PRINT A(1);" ";F

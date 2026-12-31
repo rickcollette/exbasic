@@ -296,6 +296,25 @@ works.  The integer operators `MOD`, `&`, `!` and `EXOR` need parentheses
 in a floating point expression: `PRINT Count MOD 2 + 1.5` gives
 `expected: integer expression`; write `PRINT (Count MOD 2) + 1.5`.
 
+### Integer value of another type
+
+```basic
+DIM Total AS LONG
+Total = 100000L
+Score = Total / 100
+```
+
+```
+b25.bas:3:9: the value is LONG, use CWORD() to convert it to WORD
+  Score =  Total / 100
+  --------^
+```
+
+A `LONG` or `UWORD` value does not fit in all the variables, so the conversion
+is explicit: `Score = CWORD(Total / 100)`.  For a `UWORD` variable the message
+names `CUWORD`.  The counter of a `FOR` can't be `LONG`: `the variable of FOR
+must be WORD or UWORD`.
+
 ### THEN without a statement
 
 ```basic
@@ -496,7 +515,7 @@ ENDFUNC
 ```
 
 ```
-c22.bas:1:19: parse error, expected: FUNC 'SQUARE' needs 1 argument(s)
+c22.bas:1:19: FUNC 'SQUARE' needs 1 argument(s)
   Result = Square(2,  3)
   -------------------^
 ```
@@ -560,7 +579,7 @@ See [INCLUDE](17-program-organization.md#include).
 | Message | Cause and fix |
 |---------|---------------|
 | `can't open data file 'name'` | the file of `DATA ... FILE "name"` is not in the folder of the source or the current folder |
-| `new label, got label already defined 'NAME'` | two `DATA` arrays with the same name |
+| `label 'NAME' is already defined` | two `DATA` arrays with the same name |
 | `segment name` (in the expected list) | `DATA Name() BYTE [segment]` without a valid segment name |
 
 ```basic
@@ -569,7 +588,7 @@ DATA Colors() BYTE = 3, 4
 ```
 
 ```
-d05.bas:2:11: parse error, expected: new label, got label already defined 'COLORS'
+d05.bas:2:11: label 'COLORS' is already defined
   DATA Colors () BYTE = 3, 4
   -----------^
 ```

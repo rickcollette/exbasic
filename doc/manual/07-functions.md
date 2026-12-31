@@ -67,8 +67,10 @@ ENDFUNC
 - _result_ are optional names for the results, see
   [Named results](#named-results).
 - `AS WORD`, `AS UWORD`, `AS LONG`, `AS STRING`, and `AS FLOAT` declare
-  scalar types explicitly. A function declared with an `AS` result is
-  called without a suffix, including a function returning `STRING`.
+  scalar types explicitly. Names declared with `AS` are used without a
+  suffix, and a function declared with an `AS` result is called without a
+  suffix, including a function returning `STRING` or `FLOAT`:
+  `FUNC Area(R AS FLOAT) AS FLOAT`.
   `TEXT` and `BLOB` can be `BYREF` or `CONST` parameters, but are not
   copied by value and cannot be function result types.
 

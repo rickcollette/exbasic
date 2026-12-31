@@ -1,0 +1,4 @@
+Name: LONG value in a WORD variable
+Test: compile-error
+Error: the value is LONG, use CWORD() to convert it to WORD
+Error-pos: 3:4

@@ -65,7 +65,8 @@ and `COLOR(n)`, described below.
   (false).
 - Floating point values use the format of
   [STR$](09-floating-point.md), for example `1.5`, `0.5`, `1.5E+10`.
-- Strings are printed as they are, character by character.
+- `LONG` and `UWORD` values print all their digits.
+- Strings and `TEXT` are printed as they are, character by character.
 
 After the last item, `PRINT` writes an end of line (ATASCII 155), so the
 next output starts on a new line.  If the statement ends with a
@@ -402,6 +403,10 @@ pressing RETURN.  The line is stored in the variable:
   the number is larger than 65535, `ERR()` is set to 18 and the value
   stored is not meaningful (often 0, or the digits read before the
   error).
+- **`UWORD` or `LONG` variable** or array element: the same, with the values
+  of the type: up to 65535 for `UWORD`, and from -2147483648 to 2147483647
+  for `LONG`.  `ERR()` is 18 for a number out of range.
+- **`TEXT` variable**: the line, as in a string variable.
 - **Floating point variable** (`A%`, or an element of a floating point
   array): the line is converted to a floating point number.  `ERR()`
   is set to 18 if it is not a valid number.

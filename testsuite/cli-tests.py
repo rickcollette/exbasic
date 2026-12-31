@@ -317,8 +317,9 @@ def test_listings(root):
     """The listings give the same program"""
     tests = pathlib.Path(__file__).parent / "tests"
     for name in ("abbrev", "data-rom", "exb-func", "exb-names", "exb-shortcirc", "fix-text-values",
-                 "fp-fun", "frame-buffers", "native-declare", "print-question", "stmt-nopen",
-                 "wide-function", "wide-integers"):
+                 "for-uword", "fp-fun", "frame-buffers", "native-declare", "print-question",
+                 "stmt-nopen", "text-string", "typed-float", "typed-funcs", "typed-input",
+                 "typed-values", "wide-function", "wide-integers"):
         shutil.copy(tests / f"{name}.bas", root)
         extra = [str(tests / f"{name}.asm")] if (tests / f"{name}.asm").exists() else []
         for option in (["-l:lst"], ["-l:lst", "-ls:100"]):

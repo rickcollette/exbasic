@@ -188,6 +188,131 @@ def long_program(r):
     return src, out
 
 
+# ---- WORD, UWORD and LONG values in the same expression ----
+
+class Mixed:
+    """A random expression: the source, the types of its values and a function
+    that gives the result with the arithmetic of the final type"""
+
+    def __init__(self, r, depth, env):
+        self.kinds = set()
+        self.source, self.value = self.build(r, depth, env)
+
+    def type(self):
+        if "L" in self.kinds or {"U", "W"} <= self.kinds:
+            return "L"
+        return "U" if "U" in self.kinds else "W"
+
+    def result(self):
+        return self.value(self.type())
+
+    @staticmethod
+    def fit(value, kind):
+        return {"L": wrap_long, "U": lambda v: v & 0xFFFF, "W": wrap}[kind](value)
+
+    def build(self, r, depth, env):
+        fit = self.fit
+        c = r.random()
+        if depth <= 0 or c < .25:
+            c = r.random()
+            if c < .25:
+                n = r.choice([0, 1, 2, 5, 10, 100, 255, 256, 1000, 32767, r.randint(0, 32767)])
+                return str(n), lambda kind: n
+            if c < .35:
+                n = r.randint(1, 30000)
+                self.kinds.add("W")
+                return "(-%d)" % n, lambda kind: -n
+            if c < .45:
+                n = r.choice([0, 1, 40000, 65535, r.randint(0, 65535)])
+                self.kinds.add("U")
+                return "%dU" % n, lambda kind: n
+            if c < .55:
+                n = r.choice([0, 1, 70000, 2147483647, r.randint(0, 2**31 - 1)])
+                self.kinds.add("L")
+                return "%dL" % n, lambda kind: n
+            name = r.choice(sorted(env))
+            kind, number = env[name]
+            self.kinds.add(kind)
+            return name, lambda kind: number
+        if c < .32:
+            # Another expression, only its value is used here
+            inner = Mixed(r, depth - 1, env)
+            self.kinds.add("W")
+            number = wrap(inner.result())
+            return "CWORD(%s)" % inner.source, lambda kind: number
+        if c < .38:
+            inner = Mixed(r, depth - 1, env)
+            self.kinds.add("U")
+            number = inner.result() & 0xFFFF
+            return "CUWORD(%s)" % inner.source, lambda kind: number
+        if c < .42:
+            left, right = Mixed(r, depth - 1, env), Mixed(r, depth - 1, env)
+            self.kinds.add("W")
+            op, number = r.choice(["<", ">", "=", "<>", "<=", ">="]), 0
+            number = compare_mixed(left, op, right)
+            return "(%s %s %s)" % (left.source, op, right.source), lambda kind: number
+        if c < .5:
+            divisor = r.choice([1, 2, 3, 7, 10, 256, 1000])
+            source, value = self.build(r, depth - 1, env)
+            if r.random() < .5:
+                return ("(%s / %d)" % (source, divisor),
+                        lambda kind: fit(divide(value(kind), divisor), kind))
+            return ("(%s MOD %d)" % (source, divisor),
+                    lambda kind: value(kind) - divisor * divide(value(kind), divisor))
+        op = r.choice(["+", "-", "*", "&", "!", "EXOR"])
+        source, left = self.build(r, depth - 1, env)
+        other, right = self.build(r, depth - 1, env)
+        run = {"+": lambda a, b: a + b, "-": lambda a, b: a - b, "*": lambda a, b: a * b,
+               "&": lambda a, b: a & b, "!": lambda a, b: a | b, "EXOR": lambda a, b: a ^ b}[op]
+        return "(%s %s %s)" % (source, op, other), lambda kind: fit(run(left(kind), right(kind)), kind)
+
+
+def compare_mixed(left, op, right):
+    kinds = left.kinds | right.kinds
+    kind = "L" if "L" in kinds or {"U", "W"} <= kinds else "U" if "U" in kinds else "W"
+    return int(compare(left.value(kind), op, right.value(kind)))
+
+
+def mixed_program(r):
+    env = {}
+    src = ["DIM L1 AS LONG", "DIM L2 AS LONG", "DIM U1 AS UWORD", "DIM U2 AS UWORD"]
+    out = []
+    for name, value in (("L1", r.randint(-2**31 + 1, 2**31 - 1)), ("L2", r.randint(-99999, 99999)),
+                        ("U1", r.randint(0, 65535)), ("U2", r.randint(0, 300)),
+                        ("W1", r.randint(-32767, 32767)), ("W2", r.randint(-20, 20))):
+        kind = name[0]
+        env[name] = (kind, value)
+        src.append("%s = %d%s" % (name, value, {"L": "L", "U": "U", "W": ""}[kind]))
+    for _ in range(12):
+        c = r.random()
+        value = Mixed(r, r.randint(1, 3), env)
+        if c < .35:
+            other = Mixed(r, 2, env)
+            src.append('PRINT "A"; %s; " "; %s' % (value.source, other.source))
+            out.append("A%d %d" % (value.result(), other.result()))
+        elif c < .5:
+            src.append("PRINT LEN(STR$(%s))" % value.source)
+            out.append(str(len(str(value.result()))))
+        elif c < .7:
+            other = Mixed(r, 2, env)
+            op = r.choice(["<", ">", "=", "<>", "<=", ">="])
+            src.append('IF %s %s %s THEN PRINT "YES" ELSE PRINT "NO"' % (value.source, op, other.source))
+            out.append("YES" if compare_mixed(value, op, other) else "NO")
+        elif c < .8:
+            src.append('IF %s THEN PRINT "YES" ELSE PRINT "NO"' % value.source)
+            out.append("YES" if value.result() else "NO")
+        else:
+            name = r.choice(sorted(env))
+            kind = name[0]
+            source = {"L": "%s", "U": "CUWORD(%s)", "W": "CWORD(%s)"}[kind] % value.source
+            # All is LONG in the assignment to a LONG
+            number = value.value("L") if kind == "L" else Mixed.fit(value.result(), kind)
+            env[name] = (kind, number)
+            src += ["%s = %s" % (name, source), "PRINT " + name]
+            out.append(str(number))
+    return src, out
+
+
 # ---- String functions ----
 
 def string_program(r):
@@ -448,11 +573,13 @@ def in_function(program, local):
     return build
 
 
-KINDS = {"int": int_program, "long": long_program, "string": string_program,
+KINDS = {"int": int_program, "long": long_program, "mixed": mixed_program, "string": string_program,
          "flow": flow_program, "frame": frame_program,
          "localint": in_function(int_program, VARS + ["I1", "I2"]),
          "locallong": in_function(long_program, ["A AS LONG", "B AS LONG", "C AS LONG",
                                                  "U AS UWORD", "V AS UWORD"]),
+         "localmixed": in_function(mixed_program, ["L1 AS LONG", "L2 AS LONG", "U1 AS UWORD",
+                                                   "U2 AS UWORD", "W1", "W2"]),
          "localstring": in_function(string_program, ["A$", "B$", "C$"])}
 
 

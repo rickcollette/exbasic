@@ -73,6 +73,11 @@ the default build; the "bytecode" column is `-no-native`.
 | `Z = F(X)` (a `FUNC` returning `N + 1`) | 411 | 1,163 |
 | `T$ = STR$(X)`        |          527 |      609 |
 | `T$ = S$ + S$`        |          961 |    1,045 |
+| `INC L` (a `LONG`)    |           99 |      120 |
+| `M = L + 1` (`LONG`)  |          227 |      495 |
+| `M = L * 7` (`LONG`)  |          615 |      896 |
+| `M = L / 7` (`LONG`)  |        1,317 |    1,600 |
+| `T$ = STR$(L)` (`LONG`) |      3,394 |    3,504 |
 | `R% = P% + Q%`        |        1,092 |    1,162 |
 | `R% = X` (integer to floating point) | 1,309 | 1,393 |
 | `R% = P% * Q%`        |        2,789 |    2,859 |
@@ -242,10 +247,10 @@ headroom; rejected candidates do not print their raw linker overflow errors.
 
 | Program        | Default          | `-native:hot` | `-native:all` | `-no-native` |
 |----------------|------------------|--------------:|--------------:|-------------:|
-| `sieve.bas`    | all, 1434 bytes  |          1570 |          1434 |         1443 |
-| `pi.bas`       | hot without extended instructions, 3904 bytes |          4156 |          5467 |         2761 |
-| `carrera3d.bas`| lean without extended instructions, 2995 bytes |          4234 |          5071 |         3151 |
-| `joyas.bas`    | lean without extended instructions, 3040 bytes |          4112 |          5028 |         3167 |
+| `sieve.bas`    | all, 1435 bytes  |          1611 |          1435 |         1524 |
+| `pi.bas`       | hot without extended instructions, 3649 bytes |          3772 |          4629 |         2979 |
+| `carrera3d.bas`| lean without extended instructions, 3373 bytes |          4383 |          4840 |         3534 |
+| `joyas.bas`    | lean without extended instructions, 3771 bytes |          4041 |          4566 |         3428 |
 
 (Sizes of the `.xex` files of the samples.  The `-native:hot` and
 `-native:all` columns are with the extended instructions.)
@@ -255,14 +260,13 @@ headroom; rejected candidates do not print their raw linker overflow errors.
 - Use the default for most programs. It keeps the best linked-region score
   among the six builds; integer loops that run often are still machine code.
 - Use `-native:hot` or `-native:all` when speed matters more than memory.
-  For `pi.bas` the default leaves out the extended instructions:
-  `-native:hot` is 21% faster for 252 bytes more, and `-native:all` 26%
-  faster for 1563 bytes more.
+  Compare both with `exbprof`: for `pi.bas`, `-native:all` is only 2% faster
+  than the default for 980 bytes more, and `-native:hot` is not faster.
 - Use `-no-native -no-ext` for the smallest program of all, when speed
-  does not matter: `sieve.bas` is then 97 bytes smaller and 3.7 times
-  slower.  For programs that spend little time in integer loops, such as
-  the games `carrera3d.bas` and `joyas.bas`, the default is already this
-  build.
+  does not matter: `pi.bas` is then 793 bytes smaller and 2.5 times
+  slower, and `joyas.bas` 458 bytes smaller.  For programs that spend little
+  time in integer loops, such as the game `carrera3d.bas`, the default is
+  already this build.
 
 If candidates fail to link, their diagnostics stay isolated. If all fail,
 the compiler reports the smallest relevant overflow once (see [Candidate
@@ -298,17 +302,18 @@ use.
 
 ## Benchmarks
 
-The following archived figures compare exBASIC with its bytecode-only
-predecessor on the same programs, run in the 6502 simulator of the test
-suite. "Cycles" are 6502 cycles to run the program (in millions); "RAM"
-is the memory used by the program in bytes, from the start address to
-`EXB_FREE` (code, runtime and variables, before arrays and strings).
+The following figures compare exBASIC with its bytecode-only predecessor on
+the same programs. The first three programs are in the samples and were
+measured with the current compiler; the others are archived figures of
+version 1.2.5 or older. All were run in the 6502 simulator of the test
+suite. "Cycles" are 6502 cycles to run the program (in millions); "RAM" is
+the memory used by the program in bytes, from the start address to `EXB_FREE` (code, runtime and variables, before arrays and strings).
 
 | Program                          | Predecessor cycles | Predecessor RAM | `-no-native` cycles | `-no-native` RAM | Default cycles | Default RAM | Speed vs predecessor |
 |----------------------------------|-----------------:|------:|------:|------:|------:|------:|-----:|
-| Sieve of Eratosthenes            | 132.7 | 1298 | 100.5 | 1339 | 27.1 | 1330 | 4.9x |
-| Pi to 254 digits                 | 138.8 | 2340 | 100.7 | 2683 | 47.0 | 3826 | 3.0x |
-| Ahl's benchmark (floating point) |  50.9 | 1820 |  50.8 | 1866 | 50.9 | 1787 | 1.0x |
+| Sieve of Eratosthenes            | 132.7 | 1298 | 111.0 | 1428 | 24.7 | 1321 | 5.4x |
+| Pi to 254 digits                 | 138.8 | 2340 | 111.5 | 2895 | 46.5 | 3551 | 3.0x |
+| Ahl's benchmark (floating point) |  50.9 | 1820 |  50.9 | 2025 | 50.3 | 1840 | 1.0x |
 | Bubble sort, 200 numbers         |  32.5 | 1290 |  31.6 | 1293 |  6.5 | 1449 | 5.0x |
 | Integer Mandelbrot               |  41.5 | 1298 |  30.6 | 1446 | 16.3 | 1245 | 2.5x |
 | Number to text (`STR$`)          |   6.4 | 1030 |   5.7 | 1224 |  4.2 |  978 | 1.5x |
@@ -326,29 +331,26 @@ the predecessor. Most use about as much memory as the predecessor or
 less: the error checks (division by zero, stack overflow, the BREAK key)
 take some memory, but the machine code needs no interpreter routines for
 the instructions it replaces.  The pi program is the exception: its
-machine code takes 1490 bytes more than the predecessor.
+machine code takes 1210 bytes more than the predecessor.
 
 Machine code makes bigger programs bigger.  The RAM used by the sample
 games and applications:
 
 | Program                  | Predecessor | `-no-native` | Default |
 |--------------------------|----------:|-------------:|--------:|
-| Carrera 3D (game)        |      2858 |         3073 |    2917 |
-| Joyas (game)             |      2854 |         3085 |    2958 |
-| Fedora (game)            |      2630 |         2705 |    2626 |
-| Mastodon client          |      2062 |         2033 |    2288 |
-| Network client           |      2322 |         2300 |    2448 |
-| Display list demo        |      1798 |         2002 |    1916 |
+| Carrera 3D (game)        |      2858 |         3464 |    3303 |
+| Joyas (game)             |      2854 |         3354 |    3677 |
+| Fedora (game)            |      2630 |         3060 |    2981 |
+| Mastodon client          |      2062 |         2586 |    2586 |
+| Network client           |      2322 |         2811 |    3035 |
+| Display list demo        |      1798 |         2182 |    2076 |
 
-Compared with the first exBASIC 1.0 compiler, the default selection
-(loops that gain little stay bytecode, extended instructions only when
-they make the program smaller), the shorter machine code of `FOR` loops
-and the smaller runtime make these programs 120 to 1590 bytes smaller:
-Carrera 3D went from 4506 to 2917 bytes.
+The predecessor does not check the I/O channels, the memory limits and the
+stacks at run time; these checks take part of the difference.
 
 ### Against Atari BASIC, Altirra BASIC and the predecessor
 
-These figures compare four BASICs on an emulated Atari 800XL (Altirra
+These archived figures, of version 1.2.5 or older, compare four BASICs on an emulated Atari 800XL (Altirra
 4.40).  The test machine has 64 KB of RAM, NTSC video, the Atari XL OS
 rev. 2 with its floating point routines, and no DOS.  The interpreters are
 Atari BASIC rev.  C and Altirra BASIC (the one built into the emulator).
@@ -658,19 +660,20 @@ executed bytecode instructions and pairs of instructions.  For
 ```
 Starting!
 End.
-Elapsed time: 959 in 10 iterations.
+Elapsed time: 899 in 10 iterations.
 Found 1899 primes.
 
-sieve.xex: 26548849 cycles (14.83 s at 1.79MHz, without DMA)
-49 instructions dispatched, 541813.2 cycles per instruction
+sieve.xex: 24749962 cycles (13.83 s at 1.79MHz, without DMA)
+49 instructions dispatched, 505101.3 cycles per instruction
 
 Cycles per runtime routine:
-   91.28%  (machine code of loops)
-    4.94%  pushAX
-    3.75%  alloc_array
+   89.47%  (machine code of loops)
+    5.76%  pushAX
+    4.02%  alloc_array
+    0.69%  nat_stk
 ```
 
-Here 91% of the time is in machine code: the program is already as fast
+Here 89% of the time is in machine code: the program is already as fast
 as exBASIC can make it, and only a better algorithm would help.  When a
 program spends most of its time in bytecode routines such as `EXE_PRINT_STR`
 or floating point routines, the profile shows which ones.  The time in

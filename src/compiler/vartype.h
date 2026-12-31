@@ -59,6 +59,7 @@ class labelType
     bool is_defined();
     bool is_code();
     bool is_float_array() const { return (type & ~64) == 130; }
+    VarType get_array_type() const;
     void define();
     void set_type(std::string);
     void set_segment(std::string);

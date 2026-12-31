@@ -1,0 +1,6 @@
+Name: Functions before the value that gives the type
+Test: run
+Output:
+393210 65538 70001 70001 70005
+140000 65536 70000 70001 70000
+OK

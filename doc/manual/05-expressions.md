@@ -97,18 +97,44 @@ comparison `1 = 0`.  In the last, `AND` is applied before `OR`.
 
 `WORD` is signed 16-bit, `UWORD` is unsigned 16-bit, and `LONG` is signed
 32-bit. Operations wrap in the result width using two's-complement bits.
-An operation containing `LONG` has a `LONG` result. Mixing `WORD` and
-`UWORD` also produces `LONG`; otherwise the operands keep their common
-16-bit type. Comparisons and `/`/`MOD` use unsigned rules when both operands
-are `UWORD`.
+The values in an expression decide its type, in any order:
+
+| Values in the expression | Type |
+| --- | --- |
+| Any floating point value | floating point |
+| Any `LONG` | `LONG` |
+| `UWORD` and `WORD`, or `UWORD` and a negative constant | `LONG` |
+| `UWORD`, and constants from 0 to 65535 | `UWORD` |
+| Only `WORD` and constants | `WORD` |
+
+All the operations use that type, also the ones between parentheses: in
+`X * 1000 + L` with a `LONG` variable `L`, the product is `LONG` too. The two
+sides of a comparison are one expression, so `X < U` is always correct. The
+arguments of functions and the indexes of arrays are separate expressions.
+A `UWORD` expression is unsigned: `U - 1` is 65535 when `U` is 0.
 
 ```basic
 DIM U AS UWORD
 DIM L AS LONG
 U = 65535U
 L = U + -2
-PRINT U / 2U, L
+PRINT U / 2U; " "; L
+PRINT "MIXED: "; 1 + L; " "; -1 < U; " "; STR$(U - 65000)
 ```
+
+Output:
+
+```
+32767 65533
+MIXED: 65534 1 535
+```
+
+`LONG` and `UWORD` values can be used in `PRINT`, `STR$`, `ABS`, `SGN`,
+conditions, floating point expressions, array indexes, and in the addresses,
+values and sizes of `PEEK`, `DPEEK`, `POKE`, `DPOKE`, `MOVE`, `-MOVE`, `MSET`,
+`BGET` and `BPUT`, that take the low 16 bits. Other statements, as `SOUND` or
+`PLOT`, and `WORD` variables need `CWORD`; without it, the compiler reports
+`the value is LONG, use CWORD() to convert it to WORD`.
 
 Use `CWORD`, `CUWORD`, and `CLONG` to make narrowing or signedness changes
 explicit. Bytecode and native code implement the same rules.
@@ -597,8 +623,8 @@ Abbreviation: `A.`
 
 Returns `x` if it is positive or zero, and `-x` if it is negative.  It works
 with integers and with floating point values; the result has the same type
-as the argument.  `ABS(-32768)` is -32768, because 32768 does not fit in an
-integer.
+as the argument.  `ABS(-32768)` is -32768, because 32768 does not fit in a
+`WORD`.
 
 ```basic
 Distance = -7

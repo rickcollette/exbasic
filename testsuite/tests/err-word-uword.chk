@@ -1,0 +1,4 @@
+Name: WORD value in an UWORD variable
+Test: compile-error
+Error: the value is WORD, use CUWORD() to convert it to UWORD
+Error-pos: 3:4

@@ -355,6 +355,12 @@ static std::string parse_header(parse &s, parse::func_info &f, std::string &text
             if(!parse_name_list(s, f.results, text))
                 return "expected result name";
             f.named_results = true;
+            // The type of the function is the one of its first result
+            if(!suffixed_name && f.results[0].explicit_type)
+            {
+                f.type = f.results[0].type;
+                f.explicit_return_type = true;
+            }
         }
         if(!at_statement_end(s))
             return "expected end of FUNC definition";
@@ -847,38 +853,26 @@ bool exb_E_TYPED_DIM(parse &s)
     std::string type_name;
     if(!s.get_ident(type_name) ||
        (type_name != "WORD" && type_name != "UWORD" && type_name != "LONG" &&
-        type_name != "STRING" && type_name != "BLOB" && type_name != "TEXT"))
-        return s.loop_error("expected WORD, UWORD, LONG, STRING(n), TEXT(n), or BLOB(n) after AS");
-    if(type_name == "WORD" || type_name == "UWORD" || type_name == "LONG")
+        type_name != "FLOAT" && type_name != "STRING" && type_name != "BLOB" && type_name != "TEXT"))
+        return s.loop_error("expected WORD, UWORD, LONG, FLOAT, STRING(n), TEXT(n), or BLOB(n) after AS");
+    if(type_name == "WORD" || type_name == "UWORD" || type_name == "LONG" || type_name == "FLOAT")
     {
         if(!at_statement_end(s))
             return s.loop_error("unexpected text after scalar declaration");
         auto scoped_name = s.cur_func.empty() ? name : typed_scope_key(s.cur_func, name);
-        auto raw_key = name + type_suffix(type_name == "WORD" ? VT_WORD
-                                              : type_name == "UWORD" ? VT_UWORD
-                                                                      : VT_LONG);
+        VarType scalar_type = type_name == "WORD" ? VT_WORD
+                              : type_name == "UWORD" ? VT_UWORD
+                              : type_name == "FLOAT" ? VT_FLOAT
+                                                     : VT_LONG;
+        auto raw_key = name + type_suffix(scalar_type);
         auto key = s.cur_func.empty() ? raw_key : exb_local_key(s.cur_func, raw_key);
         if(s.typed_vars.count(scoped_name) || s.vars.count(key))
             return s.loop_error("variable '" + name + "' is already declared");
-        VarType scalar_type = type_name == "WORD" ? VT_WORD
-                              : type_name == "UWORD" ? VT_UWORD
-                                                     : VT_LONG;
         create_var(s, key, scalar_type);
         s.typed_vars[scoped_name] = key;
         if(!s.cur_func.empty())
             s.funcs[s.cur_func].locals.push_back(key);
-        if(scalar_type == VT_LONG)
-        {
-            s.emit_tok("TOK_VAR_SADDR");
-            s.emit_varn(key);
-            s.emit_tok("TOK_LONG_ZERO");
-            s.emit_tok("TOK_LONG_STORE");
-        }
-        else
-        {
-            s.emit_tok("TOK_VAR_STORE_0");
-            s.emit_varn(key);
-        }
+        emit_zero(s, key, scalar_type);
         s.add_source(name + " AS " + type_name);
         return true;
     }
@@ -1032,6 +1026,16 @@ static bool typed_scalar_var(parse &s, VarType expected)
 
 bool exb_E_TYPED_UWORD_VAR(parse &s) { return typed_scalar_var(s, VT_UWORD); }
 bool exb_E_TYPED_LONG_VAR(parse &s) { return typed_scalar_var(s, VT_LONG); }
+bool exb_E_TYPED_FLOAT_VAR(parse &s)
+{
+    auto position = s.pos;
+    if(!typed_scalar_var(s, VT_FLOAT))
+        return false;
+    if(!s.peek('%') && !s.peek('$'))
+        return true;
+    s.pos = position; // Written with the suffix
+    return false;
+}
 
 static bool typed_integer_literal(parse &s, char suffix, uint64_t positive_max,
                                   uint64_t negative_max, uint32_t &result)
@@ -1515,9 +1519,10 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
         t = VT_STRING;
         break;
     case parse::FC_FLOAT:
-        if(!s.peek('%'))
+        if(s.peek('%'))
+            s.pos++;
+        else if(!f.explicit_return_type)
             return false;
-        s.pos++;
         t = VT_FLOAT;
         break;
     default:
@@ -2523,6 +2528,8 @@ static int string_flow(const parse &s, const std::vector<codew> &code, size_t be
             value = 1;
         else if(tok == "TOK_INT_STR" || tok == "TOK_UINT_STR")
             value = 6;
+        else if(tok == "TOK_LONG_STR")
+            value = 11;
         else if(tok == "TOK_TEXT_TO_STRING")
         {
             // Uses the assigned variable as the buffer

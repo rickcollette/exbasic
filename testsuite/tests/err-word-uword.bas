@@ -1,0 +1,3 @@
+DIM U AS UWORD
+X = 1
+U = X

@@ -18,8 +18,46 @@
 # exBASIC language, floating point support.
 
 EXTERN {
- E_FCALL_F, E_ARG_FP, E_RET_FP, E_RET_VF
+ E_FCALL_F, E_ARG_FP, E_RET_FP, E_RET_VF, E_TYPED_FLOAT_VAR
+ E_NEEDS_WORD, E_NEEDS_UWORD, E_FOR_LONG
 }
+
+TOKENS {
+ TOK_FP_FROM_LONG
+}
+
+# LONG and UWORD values are converted one by one, except in the expressions with
+# integer operators
+FP_T_EXPR:<
+        E_LONG_OPERAND LONG_TERM emit TOK_FP_FROM_LONG
+        E_UWORD_OPERAND UWORD_TERM emit TOK_UINT_FP
+
+FP_EXPR:
+        E_IS_LONG LONG_EXPR emit TOK_FP_FROM_LONG
+        E_IS_UWORD UWORD_EXPR emit TOK_UINT_FP
+
+# Last rules: explain the values that need a conversion
+EXPR:
+        E_NEEDS_WORD
+
+LINE_ASSIGNMENT:
+        UWORD_LVALUE_SADDR EQUAL E_NEEDS_UWORD
+
+STATEMENT:
+        "For" LONG_LVALUE_SADDR E_FOR_LONG
+
+# Variables declared with AS FLOAT
+ARRAY_FLOAT_ADDR:<
+        emit TOK_VAR_ADDR E_TYPED_FLOAT_VAR
+
+VAR_FP_LVALUE_SADDR:<
+        emit TOK_VAR_SADDR E_TYPED_FLOAT_VAR
+
+ADR_EXPR:<
+        emit TOK_VAR_ADDR E_TYPED_FLOAT_VAR
+
+INPUT_VAR:<
+        emit TOK_VAR_SADDR E_TYPED_FLOAT_VAR emit { TOK_INPUT_STR, TOK_FP_VAL, TOK_FP_STORE }
 
 FP_FUNCS:<
         E_FCALL_F "(" FUNC_ARGS ")" E_FCALL_END

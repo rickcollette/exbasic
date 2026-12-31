@@ -184,6 +184,24 @@ bool labelType::is_code()
     return type < 128;
 }
 
+VarType labelType::get_array_type() const
+{
+    switch(type & ~64)
+    {
+    case 128:
+        return VT_ARRAY_WORD;
+    case 129:
+        return VT_ARRAY_BYTE;
+    case 130:
+        return VT_ARRAY_FLOAT;
+    case 131:
+        return VT_ARRAY_UWORD;
+    case 132:
+        return VT_ARRAY_LONG;
+    }
+    return VT_UNDEF;
+}
+
 void labelType::define()
 {
     type |= 64;

@@ -367,6 +367,7 @@ static bool parse_line(std::string line, int ln, parse &s, bool show_text,
         s.cat_chains.clear();
         s.cat_open.clear();
         s.statement_code = s.code->size();
+        s.message.clear();
         s.block_error.clear();
         auto stmt_start = s.pos;
         bool after_then = s.line_ifs > 0;
@@ -393,6 +394,9 @@ static bool parse_line(std::string line, int ln, parse &s, bool show_text,
                 throw parse_error(msg, s.block_error_pos);
             }
             diagnose_line(line, stmt_start);
+            // Errors found after a complete message are of other readings
+            if(!s.message.empty() && s.message_pos >= s.max_pos)
+                throw parse_error(s.message, s.message_pos);
             std::string msg = "parse error";
             if(!s.saved_errors.empty())
             {

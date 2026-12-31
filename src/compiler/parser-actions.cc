@@ -185,6 +185,15 @@ static bool get_asm_byte_constant(parse &s)
     return false;
 }
 
+// The number before this position is an UWORD or LONG literal: "5U" or "5L"
+static bool typed_literal_suffix(parse &s)
+{
+    if(!s.peek('U') && !s.peek('L'))
+        return false;
+    char n = s.pos + 1 < s.str.size() ? s.str[s.pos + 1] : 0;
+    return !parse::is_word_char(n) && n != '$' && n != '%' && n != '.' && n != '(';
+}
+
 static bool SMB_E_NUMBER_WORD(parse &s)
 {
     s.debug("E_NUMBER_WORD");
@@ -192,7 +201,7 @@ static bool SMB_E_NUMBER_WORD(parse &s)
     if(get_asm_word_constant(s))
         return true;
     auto num = get_number(s);
-    if(num > 65535)
+    if(num > 65535 || typed_literal_suffix(s))
         return false;
     s.emit_word(num);
     s.skipws();
@@ -206,7 +215,7 @@ static bool SMB_E_NUMBER_BYTE(parse &s)
     if(get_asm_byte_constant(s))
         return true;
     auto num = get_number(s);
-    if(num > 255)
+    if(num > 255 || typed_literal_suffix(s))
         return false;
     s.emit_byte(num);
     s.skipws();
@@ -813,11 +822,15 @@ static bool SMB_E_POP_FOR(parse &s)
         throw parse_error("NEXT " + var_display_name(s.code->back().get_varname()) +
                               " does not match FOR " + var_display_name(s.jumps.back().var),
                           s.pos);
+    auto var = s.jumps.empty() ? std::string() : s.jumps.back().var;
     auto l2 = s.pop_loop(LT_FOR_1);
     auto l1 = s.pop_loop(LT_FOR_2);
     if(l1.empty() || l2.empty())
         return false;
     s.remove_last();
+    // The code is "FOR_NEXT CJUMP"
+    if(!var.empty() && s.vars.count(var) && VarType(s.vars[var] & 0xFF) == VT_UWORD)
+        (*s.code)[s.code->size() - 2] = codew::ctok("TOK_UFOR_NEXT", s.linenum);
     s.emit_word(l2);
     s.emit_label(l1);
     s.emit_label(l2 + "_x");
@@ -1008,7 +1021,7 @@ static bool SMB_E_NUMBER_FP(parse &s)
     s.debug("E_NUMBER_FP");
     s.skipws();
     auto num = get_fp_number(s);
-    if(!num.valid())
+    if(!num.valid() || typed_literal_suffix(s))
         return false;
     s.emit_fp(num);
     s.skipws();
@@ -1026,7 +1039,7 @@ static bool SMB_E_LABEL_DEF(parse &s)
     auto name = s.last_label;
     s.block_names[l] = name;
     if(v[name].is_defined())
-        return s.loop_error("new label, got label already defined '" + name + "'");
+        return s.loop_error("label '" + name + "' is already defined");
     s.emit_label(s.label_prefix + name);
     return true;
 }
@@ -1072,7 +1085,7 @@ static bool SMB_E_LABEL_CREATE(parse &s)
     {
         auto it = s.label_where.find(name);
         if(it == s.label_where.end() || it->second != where)
-            return s.loop_error("new label, got label already defined '" + name + "'");
+            return s.loop_error("label '" + name + "' is already defined");
         v = labelType();
     }
     s.label_where[name] = where;
@@ -1260,6 +1273,14 @@ static std::map<std::string, bool (*)(parse &s)> actions = {
     {"E_TYPED_TEXT_VAR", exb_E_TYPED_TEXT_VAR},
     {"E_TYPED_UWORD_VAR", exb_E_TYPED_UWORD_VAR},
     {"E_TYPED_LONG_VAR", exb_E_TYPED_LONG_VAR},
+    {"E_TYPED_FLOAT_VAR", exb_E_TYPED_FLOAT_VAR},
+    {"E_IS_LONG", exb_E_IS_LONG},
+    {"E_IS_UWORD", exb_E_IS_UWORD},
+    {"E_LONG_OPERAND", exb_E_LONG_OPERAND},
+    {"E_UWORD_OPERAND", exb_E_UWORD_OPERAND},
+    {"E_NEEDS_WORD", exb_E_NEEDS_WORD},
+    {"E_NEEDS_UWORD", exb_E_NEEDS_UWORD},
+    {"E_FOR_LONG", exb_E_FOR_LONG},
     {"E_UWORD_LITERAL", exb_E_UWORD_LITERAL},
     {"E_LONG_LITERAL", exb_E_LONG_LITERAL},
     {"E_BLOB_BGET", exb_E_BLOB_BGET},

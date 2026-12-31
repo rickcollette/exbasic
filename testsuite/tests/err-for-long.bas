@@ -1,0 +1,3 @@
+DIM L AS LONG
+FOR L = 1 TO 5
+NEXT L

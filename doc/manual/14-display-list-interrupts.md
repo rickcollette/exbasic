@@ -216,7 +216,7 @@ Errors:
 | ------------------------------------------ | ---------------------------------------------- |
 | `expected: DLI source data`                | Value over 255, a variable, or not a `DATA BYTE` array |
 | `expected: 'INTO', 'WSYNC', DLI destination` | `WSYNC` not followed by `INTO`, or a variable after `INTO` |
-| `expected: new label, got label already defined` | The name is already used                 |
+| `label 'NAME' is already defined`          | The name is already used                       |
 
 ### DLI name
 Activates a DLI routine.

@@ -1,0 +1,4 @@
+Name: FOR with a LONG variable
+Test: compile-error
+Error: the variable of FOR must be WORD or UWORD
+Error-pos: 2:6

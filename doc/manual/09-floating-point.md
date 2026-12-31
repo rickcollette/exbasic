@@ -33,7 +33,8 @@ line buffer at `$0580`.  Don't use these addresses for your own data.
 ## Floating point variables and arrays
 
 The name of a floating point variable ends with `%`: `Speed%`, `Angle%`,
-`X1%`.  A variable that was never assigned is 0.
+`X1%`.  A variable that was never assigned is 0.  A variable declared with
+`DIM Speed AS FLOAT` is used without the `%`.
 
 - The `%` is part of the name: `Size` and `Size%` are two different
   variables.
