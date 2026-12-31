@@ -45,6 +45,11 @@ TESTS_DEPS=\
 	build/bin/ld65$(HOST_EXT)\
         $(COMPILER_COMMON)\
 
+# The tests that use the compiler distribution, in build/compiler
+DIST_DEPS=$(TESTS_DEPS) $(COMPILER_TARGET)
+
+TESTS_STAMPS=build/doc-tests.stamp build/fuzz-tests.stamp build/cli-tests.stamp
+
 TESTS_XEX=$(TESTS:testsuite/%.chk=build/%.xex) $(TESTS:testsuite/%.chk=build/%.com)
 TESTS_ROM=$(TESTS:testsuite/%.chk=build/%.rom)
 TESTS_ASM=$(TESTS:testsuite/%.chk=build/%.asm)
@@ -90,7 +95,7 @@ $(EXBPROF): $(EXBPROF_OBJS) | build/bin
 # Runs the test suite
 .PHONY: test
 test: $(TESTS_STAMP) build/modules/use_math.stamp build/modules/module-validation.stamp \
-      build/doc-tests.stamp build/fuzz-tests.stamp build/cli-tests.stamp $(RUNTEST)
+      $(TESTS_STAMPS) $(RUNTEST) $(DIST_DEPS)
 	$(Q)$(PYTHON) testsuite/version-tests.py
 	$(Q)$(PYTHON) testsuite/frame-tests.py $(abspath $(EXBASIC_HOST)) $(abspath build/compiler)
 	$(Q)$(PYTHON) scripts/test_release_scripts.py
@@ -98,23 +103,21 @@ test: $(TESTS_STAMP) build/modules/use_math.stamp build/modules/module-validatio
 # Runs every executable test/sample and each complete manual example in the
 # Altirra emulator. Set ALTIRRA_EXE when it is not under build/tools.
 .PHONY: altirra-test
-altirra-test: $(EXBASIC_HOST)
+altirra-test: $(DIST_DEPS)
 	$(Q)EXBASIC_HOME=$(abspath build/compiler) EXBASIC=$(abspath $(EXBASIC_HOST)) \
 	    python testsuite/altirra-tests.py
 
 # Command line, files written and reports of the compiler
-build/cli-tests.stamp: testsuite/cli-tests.py $(EXBASIC_HOST) $(EXBPROF) \
-        $(COMPILER_TARGET) | build
+build/cli-tests.stamp: testsuite/cli-tests.py $(EXBPROF) $(DIST_DEPS) | build
 	$(Q)$(PYTHON) $< $(EXBASIC_HOST) build/compiler $(EXBPROF)
 	@touch $@
 
 # Random programs, compared with a model and with the unoptimized code
-build/fuzz-tests.stamp: testsuite/fuzz-tests.py $(EXBPROF) $(TESTS_DEPS) \
-        $(COMPILER_TARGET) | build
+build/fuzz-tests.stamp: testsuite/fuzz-tests.py $(EXBPROF) $(DIST_DEPS) | build
 	$(Q)$(PYTHON) $< build/compiler $(EXBPROF)
 	@touch $@
 
-build/doc-tests.stamp: testsuite/doc-tests.sh testsuite/doc-links.py $(EXBASIC_HOST) \
+build/doc-tests.stamp: testsuite/doc-tests.sh testsuite/doc-links.py $(DIST_DEPS) \
         $(wildcard doc/*.md) $(wildcard doc/manual/*.md) \
         $(wildcard samples/*.bas) $(wildcard samples/features/*.bas) \
         $(wildcard samples/features/*.asm) \
@@ -122,19 +125,19 @@ build/doc-tests.stamp: testsuite/doc-tests.sh testsuite/doc-links.py $(EXBASIC_H
 	$(Q)$(SHELL) testsuite/doc-tests.sh $(abspath $(EXBASIC_HOST)) $(abspath build/compiler)
 	@touch $@
 
-build/modules/Math.exi build/modules/Math.o &: testsuite/modules/Math.bas $(EXBASIC_HOST) | build/modules
+build/modules/Math.exi build/modules/Math.o &: testsuite/modules/Math.bas $(DIST_DEPS) | build/modules
 	$(Q)EXBASIC_HOME=$(abspath build/compiler) $(EXBASIC_HOST) -module -t:atari \
 	    -o build/modules/Math testsuite/modules/Math.bas
 
 build/modules/use_math.stamp: testsuite/modules/use_math.chk testsuite/modules/use_math.bas \
-                               build/modules/Math.exi build/modules/Math.o $(RUNTEST) | build/modules
+                               build/modules/Math.exi build/modules/Math.o $(RUNTEST) $(DIST_DEPS) | build/modules
 	$(Q)$(RUNTEST) $<
 	@touch $@
 
 build/modules/module-validation.stamp: testsuite/module-tests.sh \
         testsuite/modules/private_access.bas testsuite/modules/CircleA.bas \
         testsuite/modules/CircleB.bas testsuite/modules/circular_import.bas \
-        build/modules/Math.exi build/modules/Math.o $(EXBASIC_HOST) | build/modules
+        build/modules/Math.exi build/modules/Math.o $(DIST_DEPS) | build/modules
 	$(Q)$(SHELL) testsuite/module-tests.sh $(abspath $(EXBASIC_HOST)) $(abspath build/compiler)
 	@touch $@
 

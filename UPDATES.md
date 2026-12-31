@@ -100,7 +100,7 @@ Work on branch `updates-implementation`. 134 DONE, 1 REJECTED.
 | DOC-03 | DONE | 9bfde47 | USAGE.md describes -optimize, -memory-report, -memtop, -reserve-top and -run-workspace |
 | DOC-04 | DONE | bd91315 | comment of ldchk.asm |
 | TEST-01 | DONE | 9bfde47 | all the bugs of the list have a test, see their rows |
-| TEST-02 | DONE | e32da48 0637697 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
+| TEST-02 | DONE | e32da48 0637697 | make test passes from make clean and make distclean, also with 8 jobs. The module tests could start before the linker was built |
 | TEST-03 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-05 | DONE | bd91315 | MEMTOP and error 147 per mode, lines, fill, directory; emu-*.bas, pixels compared with Altirra |

@@ -53,7 +53,7 @@ clean:
 	$(Q)rm -f $(EXBASIC_HOST_DEPS) $(EXBASIC_TARGET_DEPS)
 	$(Q)rm -f $(SAMPLE_BAS:%.bas=build/gen/%.asm)
 	$(Q)rm -f $(TESTS_XEX) $(TESTS_ROM) $(TESTS_ASM) $(TESTS_OBJ)
-	$(Q)rm -f $(TESTS_ATB) $(TESTS_LBL) $(TESTS_STAMP)
+	$(Q)rm -f $(TESTS_ATB) $(TESTS_LBL) $(TESTS_STAMP) $(TESTS_STAMPS)
 	$(Q)rm -f $(MODULE_TEST_FILES)
 	$(Q)rm -f $(PEEPHOLE_COVERAGE_FILES)
 	$(Q)rmdir $(PEEPHOLE_COVERAGE_DIR) 2>/dev/null || true
