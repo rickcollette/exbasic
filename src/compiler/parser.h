@@ -302,6 +302,10 @@ class parse
     // TOK_TSTR_SET of each chain, and the chains being parsed
     std::vector<size_t> cat_chains;
     std::vector<size_t> cat_open;
+    // Size of the code at the start of the statement being parsed
+    size_t statement_code = 0;
+    // TEXT variable assigned by the statement being parsed
+    std::string text_target;
     // COMMON variables, in declaration order
     std::vector<typed_name> common_vars;
     bool has_common = false;

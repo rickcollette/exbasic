@@ -147,10 +147,11 @@ bytes:  ldy     #0
         ora     text_compare_count+1
         bne     bytes
 lengths:
+        lda     text_left_len+1
+        cmp     text_right_len+1
+        bne     different
         lda     text_left_len
         cmp     text_right_len
-        lda     text_left_len+1
-        sbc     text_right_len+1
         beq     equal
 different:
         ldx     #$FF                    ; left < right

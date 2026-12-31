@@ -7,23 +7,23 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 12 DONE, 123 TODO.
+Work on branch `updates-implementation`. 27 DONE, 108 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
 | BUG-01 | DONE | 4baa153 | fix-loop-const.bas; fuzz-tests.py flow programs fail on the old compiler and pass now |
 | BUG-02 | DONE | 4baa153 | Fixpoint inference, not the stopgap. fix-frame-strings.bas; frame-tests.py keeps the inferred capacities |
-| BUG-03 | DONE |  | cli-tests.py: test_user_files_are_kept, test_name_clash. Also removes the .link.log files left on Windows |
-| BUG-04 | TODO |  |  |
+| BUG-03 | DONE | a8c301c | cli-tests.py: test_user_files_are_kept, test_name_clash. Also removes the .link.log files left on Windows |
+| BUG-04 | DONE |  | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-05 | DONE | 4baa153 | fix-less-equal-max.bas |
 | BUG-06 | DONE | 4baa153 | fix-saddr-bool.bas |
 | BUG-07 | DONE | 4baa153 | fix-print-channel.bas; samples keep their size |
 | BUG-08 | TODO |  |  |
 | BUG-09 | TODO |  |  |
-| BUG-10 | TODO |  |  |
-| BUG-11 | TODO |  |  |
-| BUG-12 | TODO |  |  |
-| BUG-13 | TODO |  |  |
+| BUG-10 | DONE |  | fix-func-results.bas. A second slot is only used while the first result can still be read |
+| BUG-11 | DONE |  | fix-func-results.bas. A second slot is only used while the first result can still be read |
+| BUG-12 | DONE |  | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
+| BUG-13 | DONE |  | fix-number-values.bas |
 | BUG-14 | TODO |  |  |
 | BUG-15 | TODO |  |  |
 | BUG-16 | TODO |  |  |
@@ -33,19 +33,19 @@ Work on branch `updates-implementation`. 12 DONE, 123 TODO.
 | BUG-20 | TODO |  |  |
 | BUG-21 | TODO |  |  |
 | BUG-22 | TODO |  |  |
-| BUG-23 | TODO |  |  |
+| BUG-23 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py checks the files left |
 | BUG-24 | TODO |  |  |
-| BUG-25 | TODO |  |  |
+| BUG-25 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py: test_link_error |
 | BUG-26 | TODO |  |  |
 | BUG-27 | TODO |  |  |
 | BUG-28 | TODO |  |  |
-| BUG-29 | TODO |  |  |
-| BUG-30 | TODO |  |  |
+| BUG-29 | DONE |  | err-const-result.bas |
+| BUG-30 | DONE |  | fix-number-values.bas |
 | BUG-31 | TODO |  |  |
 | BUG-32 | TODO |  |  |
-| BUG-33 | TODO |  |  |
-| BUG-34 | TODO |  |  |
-| BUG-35 | TODO |  |  |
+| BUG-33 | DONE |  | err-div-const.bas |
+| BUG-34 | DONE |  | err-common-blob.bas |
+| BUG-35 | DONE |  | err-two-dots.bas |
 | BUG-36 | TODO |  |  |
 | BUG-37 | TODO |  |  |
 | BUG-38 | TODO |  |  |
@@ -71,17 +71,17 @@ Work on branch `updates-implementation`. 12 DONE, 123 TODO.
 | BUG-58 | TODO |  |  |
 | BUG-59 | TODO |  |  |
 | BUG-60 | TODO |  |  |
-| BUG-61 | TODO |  |  |
+| BUG-61 | DONE |  | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-62 | DONE | 4baa153 | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
 | BUG-63 | TODO |  |  |
-| BUG-64 | TODO |  |  |
+| BUG-64 | DONE |  | fix-number-values.bas |
 | BUG-65 | TODO |  |  |
 | BUG-66 | TODO |  |  |
 | INC-01 | TODO |  |  |
 | INC-02 | TODO |  |  |
 | INC-03 | TODO |  |  |
 | INC-04 | TODO |  |  |
-| INC-05 | TODO |  |  |
+| INC-05 | DONE |  | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | TODO |  |  |
 | INC-08 | TODO |  |  |

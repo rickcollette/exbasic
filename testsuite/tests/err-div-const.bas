@@ -1,0 +1,3 @@
+PRINT "A"
+PRINT 10 / 0
+PRINT "B"

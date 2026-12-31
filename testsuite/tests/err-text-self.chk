@@ -1,0 +1,4 @@
+Name: TEXT added after a first term
+Test: compile-error
+Error: TEXT 'T' can only be the first term of its own assignment
+Error-pos: 2:11

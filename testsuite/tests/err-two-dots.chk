@@ -1,0 +1,4 @@
+Name: Number with two decimal points
+Test: compile-error
+Error: parse error
+Error-pos: 1:8

@@ -11,6 +11,20 @@ All notable changes to exBASIC are documented here.
   address taken with `&` or `ADR`. Such strings now reserve 255 characters.
 - Fixes `X <= 32767`, array and `POKE` stores with `AND`/`OR` in the value, and
   output left on the wrong channel after a `FUNC` call in `PRINT #`.
+- Fixes `TEXT` comparisons where one value is the start of the other.
+- Fixes two calls to the same string `FUNC` in a statement, as in
+  `G$(1) = G$(2)`, that shared one result.
+- Fixes an untyped parameter or `LOCAL` hidden by a global declared with
+  `DIM ... AS` with the same name.
+- `TOSTRING` can be used anywhere, as in `PRINT TOSTRING(T)`; it used to write
+  over the last assigned variable. `T = "X" + T` with a `TEXT` variable is now
+  an error, it used to lose the value.
+- `CLONG(-5)`, `L = -32768` and `L = 40000` give those values.
+- `10 / 0` with constants stops with error 11, as with variables.
+- Constants such as `0.99999999999` are rounded correctly, `1.2.3` is an error.
+- `PRINT COLOR(128) CHR$(65)` applies the color.
+- `X, L = F()` works with variables declared with `AS`. `CONST` parameters can't
+  be the target, and `COMMON` rejects `BLOB` and `TEXT`, that never worked.
 - Reports the right size for word, `LONG` and floating point arrays whose size
   comes from a variable with a known value.
 

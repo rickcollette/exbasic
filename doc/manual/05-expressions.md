@@ -512,6 +512,7 @@ Output:
 | `UWORD` or `LONG` | `WORD` | `CWORD(x)`; keeps the low 16 bits. |
 | `WORD` | `UWORD` | `CUWORD(x)`; keeps the same 16 bits. |
 | `WORD` or `UWORD` | `LONG` | `CLONG(x)`; sign- or zero-extends according to the source type. |
+| Decimal number from 32768 to 65535 | `LONG` | Keeps its value in a `LONG` expression, also without the `L`. |
 | Logical | Integer | Automatic: true is 1, false is 0. |
 | Integer | Logical | Automatic in conditions: 0 is false, other values are true. |
 | Number | String | `STR$(x)` |

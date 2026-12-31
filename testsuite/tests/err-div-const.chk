@@ -1,0 +1,6 @@
+Name: Division of constants by zero stops the program
+Test: run
+Output:
+A
+
+ERROR- 11

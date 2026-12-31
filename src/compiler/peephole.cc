@@ -164,16 +164,15 @@ static std::vector<peep_rule> make_peephole_rules()
             }},
         {"TOK_NUM %w:x TOK_PUSH TOK_NUM %w:y TOK_DIV",
             [](const peep_match &m, peep_builder &b) {
-                int y = m.word("y");
-                int v = y ? m.word("x") / y : (m.word("x") < 0 ? 1 : -1);
-                b.write("TOK_NUM %w", v);
-            }},
+                b.write("TOK_NUM %w", m.word("x") / m.word("y"));
+            },
+            // A division by 0 stops the program
+            [](const peep_match &m) { return m.word("y") != 0; }},
         {"TOK_NUM %w:x TOK_PUSH TOK_NUM %w:y TOK_MOD",
             [](const peep_match &m, peep_builder &b) {
-                int y = m.word("y");
-                int v = y ? m.word("x") % y : m.word("x");
-                b.write("TOK_NUM %w", v);
-            }},
+                b.write("TOK_NUM %w", m.word("x") % m.word("y"));
+            },
+            [](const peep_match &m) { return m.word("y") != 0; }},
         {"TOK_NUM %w:x TOK_PUSH TOK_NUM %w:y TOK_BIT_AND",
             [](const peep_match &m, peep_builder &b) {
                 b.write("TOK_NUM %w", m.word("x") & m.word("y"));
@@ -343,8 +342,14 @@ static std::vector<peep_rule> make_peephole_rules()
             [](const peep_match &m) { return !m.is_label("dead"); }},
         {"TOK_END %a:dead", "TOK_END",
             [](const peep_match &m) { return !m.is_label("dead"); }},
+        // Appending to a TEXT does not need to copy it to itself.
+        {"TOK_VAR_ADDR %v:x TOK_SADDR TOK_VAR_LOAD %v:y TOK_TEXT_COPY",
+            "TOK_VAR_ADDR $x TOK_SADDR",
+            [](const peep_match &m) { return m.varn("x") == m.varn("y"); }},
         // PRINT CHR$(X) is the same as PUT X.
-        {"TOK_CHR TOK_PRINT_STR", "TOK_PUT"},
+        {"TOK_CHR TOK_PRINT_STR", "TOK_PUT",
+            // PUT does not apply the color
+            [](const peep_match &m) { return m.state.print_color == 0; }},
         // Join a constant string with a known-color PUT.
         {"TOK_CSTRING %s:s TOK_PRINT_STR TOK_NUM %w:x TOK_PUT",
             [](const peep_match &m, peep_builder &b) {

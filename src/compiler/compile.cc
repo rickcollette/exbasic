@@ -293,6 +293,7 @@ static bool parse_line(std::string line, int ln, parse &s, bool show_text,
         // Temporary strings of "+" are reused in each statement
         s.cat_chains.clear();
         s.cat_open.clear();
+        s.statement_code = s.code->size();
         s.block_error.clear();
         auto stmt_start = s.pos;
         if(!syntax::parse_start(s, sl) ||

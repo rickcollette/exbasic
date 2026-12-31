@@ -64,6 +64,15 @@ static std::string local_display_name(const std::string &key)
     return key.substr(split + 1 + length + 1);
 }
 
+// Name of a variable declared with "AS", without the internal type suffix
+static std::string display_typed_name(const std::string &key)
+{
+    auto name = local_display_name(key);
+    if(!name.empty() && std::string("!#^&").find(name.back()) != std::string::npos)
+        name.pop_back();
+    return name;
+}
+
 // Key of a typed name: the name with its type suffix
 static std::string vkey(const parse::typed_name &t);
 
@@ -97,6 +106,9 @@ std::string exb_typed_var_key(parse &s, const std::string &name)
         auto local = s.typed_vars.find(scoped);
         if(local != s.typed_vars.end())
             return local->second;
+        // An untyped parameter or LOCAL hides the global
+        if(s.vars.count(exb_local_key(s.cur_func, name)))
+            return std::string();
     }
     auto global = s.typed_vars.find(name);
     return global == s.typed_vars.end() ? std::string() : global->second;
@@ -955,6 +967,35 @@ bool exb_E_TYPED_TEXT_VAR(parse &s)
     return true;
 }
 
+// Slot of a FUNC result in the variables of its caller
+static std::string result_slot_key(const std::string &caller, unsigned call, size_t n,
+                                   VarType type)
+{
+    return exb_local_key(caller, std::to_string(call) + "C" + std::to_string(n) + "R" +
+                                     type_suffix(type));
+}
+
+// True if this statement has a string result in this slot that can be read
+// after another call
+static bool string_result_live(parse &s, const std::string &key)
+{
+    static const std::set<std::string> copies = {
+        "TOK_PRINT_STR", "TOK_TSTR_SET", "TOK_TSTR_ADD", "TOK_COPY_STR", "TOK_CAT_STR",
+        "TOK_TEXT_COPY_STR", "TOK_TEXT_CAT_STR", "TOK_PEEK", "TOK_VAL", "TOK_ASC"};
+    auto &c = *s.code;
+    for(size_t i = std::min(s.statement_code, c.size()); i + 1 < c.size(); i++)
+    {
+        if(!c[i].is_tok("TOK_VAR_LOAD") || !c[i + 1].is_varn() ||
+           c[i + 1].get_varname() != key)
+            continue;
+        // VAR_LOAD key  POP_SADDR  user of the string
+        if(i + 3 >= c.size() || !c[i + 2].is_tok("TOK_POP_SADDR") || !c[i + 3].is_tok() ||
+           !copies.count(c[i + 3].get_tok()))
+            return true;
+    }
+    return false;
+}
+
 static bool typed_scalar_var(parse &s, VarType expected)
 {
     auto position = s.pos;
@@ -1031,6 +1072,28 @@ bool exb_E_UWORD_LITERAL(parse &s)
     if(!typed_integer_literal(s, 'U', 65535, 0, value))
         return false;
     return s.emit_word(int(value));
+}
+
+// Decimal numbers from 32768 to 65535 do not fit in a WORD: they keep their
+// value in LONG expressions without the "L".
+bool exb_E_LONG_DECIMAL(parse &s)
+{
+    auto start = s.pos;
+    s.skipws();
+    auto first = s.pos;
+    uint32_t value = 0;
+    while(s.pos < s.str.size() && s.str[s.pos] >= '0' && s.str[s.pos] <= '9' &&
+          value <= 65535)
+        value = value * 10 + uint32_t(s.str[s.pos++] - '0');
+    char next = s.pos < s.str.size() ? char(std::toupper((unsigned char)s.str[s.pos])) : 0;
+    if(value < 32768 || value > 65535 || next == '.' || next == 'E')
+    {
+        s.pos = start;
+        return false;
+    }
+    s.add_text(s.str.substr(first, s.pos - first));
+    s.skipws();
+    return s.emit_dword(value);
 }
 
 bool exb_E_LONG_LITERAL(parse &s)
@@ -1112,6 +1175,42 @@ bool exb_E_BLOB_BPUT(parse &s)
     s.emit_varn(key);
     s.emit_tok("TOK_DPEEK");
     s.emit_tok("TOK_BPUT");
+    return true;
+}
+
+// "T = ... + ..." is built in T, so T can only be read by the first term
+bool exb_E_TEXT_TARGET(parse &s)
+{
+    s.text_target = s.code->back().get_varname();
+    return true;
+}
+
+bool exb_E_TEXT_CHECK(parse &s)
+{
+    auto &c = *s.code;
+    bool stored = false;
+    for(size_t i = std::min(s.statement_code, c.size()); i < c.size(); i++)
+    {
+        if(c[i].is_tok("TOK_VAR_SADDR") && i + 1 < c.size() && c[i + 1].is_varn() &&
+           c[i + 1].get_varname() == s.text_target)
+        {
+            stored = false;
+            i++;
+        }
+        else if(c[i].is_tok("TOK_TEXT_COPY") || c[i].is_tok("TOK_TEXT_COPY_STR"))
+            stored = true;
+        else if(stored && c[i].is_varn() && c[i].get_varname() == s.text_target)
+        {
+            // "T = T + T" adds the unchanged value
+            if(i >= 3 && c[i - 1].is_tok("TOK_VAR_LOAD") && c[i - 2].is_tok("TOK_TEXT_COPY") &&
+               c[i - 3].is_varn() && c[i - 3].get_varname() == s.text_target)
+                continue;
+            throw parse_error("TEXT '" + display_typed_name(s.text_target) +
+                                  "' can only be the first term of its own assignment, use "
+                                  "another TEXT variable for the result",
+                              s.pos);
+        }
+    }
     return true;
 }
 
@@ -1431,15 +1530,23 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
     std::string slot_shape = caller + "|" + name + "|" + std::to_string(int(kind));
     for(const auto &active : s.fcalls)
         slot_shape += "|" + active.name + ":" + std::to_string(active.args.size());
-    auto inserted = s.call_result_slots.emplace(slot_shape, s.call_result_id + 1);
-    if(inserted.second)
-        ++s.call_result_id;
-    unsigned call_id = inserted.first->second;
+    // A string result is used from its slot, so another call to the same FUNC
+    // in this statement needs a new one while the first can still be read.
+    unsigned call_id = 0;
+    for(unsigned ordinal = 0;; ordinal++)
+    {
+        auto inserted = s.call_result_slots.emplace(
+            slot_shape + "|" + std::to_string(ordinal), s.call_result_id + 1);
+        if(inserted.second)
+            ++s.call_result_id;
+        call_id = inserted.first->second;
+        if(kind != parse::FC_STRING ||
+           !string_result_live(s, result_slot_key(caller, call_id, 0, VT_STRING)))
+            break;
+    }
     for(size_t i = 0; i < f.results.size(); i++)
     {
-        auto hidden = std::to_string(call_id) + "C" + std::to_string(i) + "R" +
-                      type_suffix(f.results[i].type);
-        auto key = exb_local_key(caller, hidden);
+        auto key = result_slot_key(caller, call_id, i, f.results[i].type);
         create_var(s, key, f.results[i].type);
         if(!caller.empty())
         {
@@ -1722,11 +1829,21 @@ bool exb_E_FCALL_END(parse &s)
             if(t.name == "_")
                 continue;
             auto rtype = f.results[i].type;
+            // A name without suffix can be a variable declared with "AS"
+            auto typed = t.type == VT_WORD && !t.explicit_type ? exb_typed_var_key(s, t.name)
+                                                               : std::string();
+            auto k = typed.empty() ? exb_var_key(s, vkey(t)) : typed;
+            if(!typed.empty())
+                t.type = var_type(s, typed);
             if(t.type != rtype)
                 return s.loop_error("result " + std::to_string(i + 1) + " of '" + f.name +
                                     "' is " + type_name(rtype) + ", but '" + t.name +
-                                    type_suffix(t.type) + "' is " + type_name(t.type));
-            auto k = exb_var_key(s, vkey(t));
+                                    (typed.empty() ? type_suffix(t.type) : std::string()) +
+                                    "' is " + type_name(t.type));
+            if(s.read_only_vars.count(k))
+                throw parse_error("CONST parameter '" + local_display_name(k) +
+                                      "' is read-only",
+                                  s.pos);
             if(s.funcs.count(k))
                 return s.loop_error("'" + k + "' is a FUNC");
             if(!s.vars.count(k))
@@ -1798,6 +1915,8 @@ bool exb_E_COMMON(parse &s)
     {
         if(s.funcs.count(v.name))
             throw parse_error("'" + v.name + "' is a FUNC, it can't be in COMMON", s.pos);
+        if(v.type == VT_BLOB || v.type == VT_TEXT)
+            throw parse_error(type_name(v.type) + " variables can't be in COMMON", s.pos);
         if(!s.vars.count(vkey(v)))
             create_var(s, vkey(v), v.type);
         else if(var_type(s, vkey(v)) != v.type)
@@ -2295,6 +2414,11 @@ static int string_flow(const parse &s, const std::vector<codew> &code, size_t be
             chains[key] = value;
             store(key, value);
         }
+        else if(tok == "TOK__TSTR_TEXT")
+        {
+            chains[key] = value = 255;
+            store(key, value);
+        }
         else if(tok == "TOK_STR_IDX")
         {
             auto bound = pushed_string_bound(code, i);
@@ -2576,6 +2700,27 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
             continue;
         }
 
+        if(code[i].is_tok("TOK__TSTR_TEXT") && i + 1 < code.size() && code[i + 1].is_varn())
+        {
+            int line = code[i].linenum();
+            auto local = offsets.find(code[i + 1].get_varname());
+            tok("TOK_PUSH", line); tok("TOK_PUSH_SADDR", line);
+            if(local != offsets.end())
+            {
+                tok("TOK_FRAME_ADDR", line); word(local->second, line);
+                tok("TOK_SADDR", line);
+            }
+            else
+            {
+                tok("TOK_VAR_SADDR", line);
+                out.push_back(code[i + 1]);
+            }
+            tok("TOK_POP", line); tok("TOK_TEXT_TO_STRING", line);
+            tok("TOK_POP_SADDR", line);
+            i++;
+            continue;
+        }
+
         if(code[i].is_tok() && i + 1 < code.size() && code[i + 1].is_varn())
         {
             auto found = offsets.find(code[i + 1].get_varname());
@@ -2680,7 +2825,8 @@ static void heal_cat(parse &s)
     while(!s.cat_chains.empty())
     {
         size_t k = s.cat_chains.size() - 1, p = s.cat_chains[k];
-        if(p + 1 < c.size() && c[p].is_tok("TOK_TSTR_SET") && c[p + 1].is_varn() &&
+        if(p + 1 < c.size() &&
+           (c[p].is_tok("TOK_TSTR_SET") || c[p].is_tok("TOK__TSTR_TEXT")) && c[p + 1].is_varn() &&
            s.vars.count(cat_key(s, k)) &&
            c[p + 1].get_varn() == (s.vars[cat_key(s, k)] >> 8))
             break;
@@ -2690,7 +2836,7 @@ static void heal_cat(parse &s)
         s.cat_open.pop_back();
 }
 
-bool exb_E_CAT_SET(parse &s)
+static void start_chain(parse &s, const char *token)
 {
     heal_cat(s);
     size_t k = s.cat_chains.size();
@@ -2703,9 +2849,21 @@ bool exb_E_CAT_SET(parse &s)
     s.string_temp_lines[key] = s.linenum;
     s.cat_chains.push_back(s.code->size());
     s.cat_open.push_back(k);
-    s.emit_tok("TOK_TSTR_SET");
+    s.emit_tok(token);
     s.emit_varn(key);
+}
+
+bool exb_E_CAT_SET(parse &s)
+{
+    start_chain(s, "TOK_TSTR_SET");
     return true;
+}
+
+// Converts the TEXT to a hidden string, replaced in exb_finalize
+bool exb_E_TEXT_STRING(parse &s)
+{
+    start_chain(s, "TOK__TSTR_TEXT");
+    return exb_E_CAT_END(s);
 }
 
 bool exb_E_CAT_ADD(parse &s)

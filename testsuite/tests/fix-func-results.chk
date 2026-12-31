@@ -1,0 +1,12 @@
+Name: Results of FUNC, and parameters that hide a declared global
+Test: run
+Output:
+0
+1
+onetwoonetwo
+one/two
+one/two
+6
+70000
+100000
+50000

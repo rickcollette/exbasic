@@ -61,6 +61,12 @@ class atari_fp
             if(x < expTab[i])
             {
                 uint64_t n = (uint64_t)std::llrint(x * 10000000000.0 / expTab[i]);
+                if(n >= 10000000000u)
+                {
+                    // Rounded up to the next power of 100
+                    n = 100000000u;
+                    exp++;
+                }
                 mant[4] = tobcd(n % 100);
                 n /= 100;
                 mant[3] = tobcd(n % 100);

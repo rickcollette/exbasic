@@ -970,7 +970,7 @@ static atari_fp get_fp_number(parse &s)
             }
             ok = true;
         }
-        else if(c == '.')
+        else if(c == '.' && dot < 0)
             dot = s.pos + 1;
         else
             break;
@@ -1264,6 +1264,10 @@ static std::map<std::string, bool (*)(parse &s)> actions = {
     {"E_RUN_CALL", exb_E_RUN_CALL},
     {"E_CAT_SET", exb_E_CAT_SET},
     {"E_CAT_ADD", exb_E_CAT_ADD},
+    {"E_TEXT_STRING", exb_E_TEXT_STRING},
+    {"E_TEXT_TARGET", exb_E_TEXT_TARGET},
+    {"E_TEXT_CHECK", exb_E_TEXT_CHECK},
+    {"E_LONG_DECIMAL", exb_E_LONG_DECIMAL},
     {"E_CAT_END", exb_E_CAT_END}};
 
 bool call_parsing_action(const std::string name, parse &s)

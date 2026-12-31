@@ -1,0 +1,4 @@
+Name: CONST parameter as target of a FUNC result
+Test: compile-error
+Error: CONST parameter 'C$' is read-only
+Error-pos: 5:14

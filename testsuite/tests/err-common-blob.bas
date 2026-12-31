@@ -1,0 +1,1 @@
+COMMON B AS BLOB

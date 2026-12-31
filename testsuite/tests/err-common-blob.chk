@@ -1,0 +1,4 @@
+Name: BLOB in COMMON
+Test: compile-error
+Error: blob variables can't be in COMMON
+Error-pos: 1:16

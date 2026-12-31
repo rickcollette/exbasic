@@ -1,0 +1,13 @@
+Name: Values of LONG and floating point constants, color of CHR$
+Test: run
+Output:
+-32768
+40000
+-40000
+-5
+-1
+-1
+65535
+1
+-100
+ÁA
