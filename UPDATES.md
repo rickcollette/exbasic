@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 101 DONE, 34 TODO.
+Work on branch `updates-implementation`. 108 DONE, 27 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -77,7 +77,7 @@ Work on branch `updates-implementation`. 101 DONE, 34 TODO.
 | BUG-64 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-65 | DONE | dbc2126 | test fix-for-address |
 | BUG-66 | DONE | 31dd26f | cli-tests.py recursion estimate |
-| INC-01 | TODO |  |  |
+| INC-01 | DONE |  | frames, locals and results compile to machine code |
 | INC-02 | TODO |  |  |
 | INC-03 | TODO |  |  |
 | INC-04 | TODO |  |  |
@@ -85,7 +85,7 @@ Work on branch `updates-implementation`. 101 DONE, 34 TODO.
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | INC-08 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| INC-09 | DONE |  | long.asm replaced by 15 objects; less_ab gone |
+| INC-09 | DONE | ade0596 | long.asm replaced by 15 objects; less_ab gone |
 | INC-10 | DONE |  | land.asm, lor.asm and their native branches removed; coverage 120/120 |
 | INC-11 | DONE |  | EXE_DUP and the disabled block of MUL6 removed |
 | INC-12 | DONE |  | src/stack.inc defines the stacks, with asserts of their limits |
@@ -93,10 +93,10 @@ Work on branch `updates-implementation`. 101 DONE, 34 TODO.
 | INC-14 | TODO |  |  |
 | INC-15 | DONE | bd91315 | xframe.asm removed |
 | INC-16 | DONE | bd91315 | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
-| INC-17 | DONE |  | exbtest reads sptr and STACK_ENTRIES from the labels; Exit: error key |
+| INC-17 | DONE | ade0596 | exbtest reads sptr and STACK_ENTRIES from the labels; Exit: error key |
 | INC-18 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | DOC-01 | TODO |  |  |
-| DOC-02 | TODO |  |  |
+| DOC-02 | DONE |  | table of chapter 20 measured again: 411 and 1163 |
 | DOC-03 | TODO |  |  |
 | DOC-04 | DONE | bd91315 | comment of ldchk.asm |
 | TEST-01 | TODO |  |  |
@@ -105,27 +105,27 @@ Work on branch `updates-implementation`. 101 DONE, 34 TODO.
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-05 | DONE | bd91315 | MEMTOP and error 147 per mode, lines, fill, directory; emu-*.bas, pixels compared with Altirra |
 | TEST-06 | DONE | 4baa153 | testsuite/fuzz-tests.py, in make test: int, long, string, flow and frame programs in 5 modes |
-| MEM-01 | DONE |  | string program 2092 to 1291 bytes; hello 734 to 659 |
+| MEM-01 | DONE | ade0596 | string program 2092 to 1291 bytes; hello 734 to 659 |
 | MEM-02 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
-| MEM-03 | DONE |  | small LONG program 2507 to 1346 bytes |
-| MEM-04 | DONE |  | nine objects and tokens instead of STRF |
+| MEM-03 | DONE | ade0596 | small LONG program 2507 to 1346 bytes |
+| MEM-04 | DONE | ade0596 | nine objects and tokens instead of STRF |
 | MEM-05 | TODO |  |  |
 | MEM-06 | DONE | bd91315 | blob-io sample 6121 to 2033 bytes |
 | MEM-07 | TODO |  |  |
 | MEM-08 | TODO |  |  |
 | MEM-09 | TODO |  |  |
-| MEM-10 | TODO |  |  |
-| MEM-11 | DONE |  | in longload.asm |
+| MEM-10 | DONE |  | FRAME_STRING: 4 bytes per string, was 24 |
+| MEM-11 | DONE | ade0596 | in longload.asm |
 | MEM-12 | DONE |  | high words at $0500-$057D without floating point, not in the cassette buffer (C: uses it) |
 | MEM-13 | DONE |  | work variables in page zero or BSS |
 | MEM-14 | DONE | bd91315 | io_reset shared |
 | MEM-15 | TODO |  |  |
 | MEM-16 | TODO |  |  |
 | MEM-17 | DONE | bd91315 | no frame for empty FUNCs |
-| CPU-01 | TODO |  |  |
-| CPU-02 | TODO |  |  |
-| CPU-03 | TODO |  |  |
-| CPU-04 | DONE |  | TEXT benchmark 1575335 to 703369 cycles |
+| CPU-01 | DONE |  | Z=F(X) 1291 to 411 cycles in machine code; frame_ptr in page zero |
+| CPU-02 | DONE |  | Z=F(X) 1921 to 1163 cycles as bytecode; FRAME_LOAD, STORE, POP and DPOKE |
+| CPU-03 | DONE |  | 200 appends in a FUNC: 904000 to 127446 cycles |
+| CPU-04 | DONE | ade0596 | TEXT benchmark 1575335 to 703369 cycles |
 | CPU-05 | DONE |  | PRINT of 1234567L about 26000 to 3650 cycles (BCD) |
 | CPU-06 | DONE |  | 1234567L*7L 2385 to 540 cycles; divide 4180 to 1240 |
 | CPU-07 | DONE |  | RIGHT$ of 60 characters, with assignment: 4960 to 3550 cycles |
@@ -142,10 +142,10 @@ Work on branch `updates-implementation`. 101 DONE, 34 TODO.
 | CPU-18 | TODO |  |  |
 | CPU-19 | TODO |  |  |
 | CPU-20 | TODO |  |  |
-| CPU-21 | DONE |  | 10 bytes, highest use $C1; $CB-$D1 still free |
+| CPU-21 | DONE | ade0596 | 10 bytes, highest use $C1; $CB-$D1 still free |
 | CPU-22 | TODO |  |  |
 | CPU-23 | DONE | dbc2126 | 1103 to 770 cycles per comparison, 37 bytes more |
-| CPU-24 | TODO |  |  |
+| CPU-24 | DONE |  | test func-local-reset |
 
 <!-- /progress -->
 ## How to read this file

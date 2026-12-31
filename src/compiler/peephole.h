@@ -21,11 +21,17 @@
 #pragma once
 
 #include "codew.h"
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
 
 // Optimizes the code. If "extended" is true, also replaces common sequences
-// with the extended (faster, combined) instructions.
+// with the extended (faster, combined) instructions.  "lower_frames" replaces
+// the variables in the frames, called after the rules that work on variables.
 void do_peephole(std::vector<codew> &code, bool extended,
-                 const std::set<std::string> &entry_labels = {});
+                 const std::set<std::string> &entry_labels = {},
+                 const std::function<void(std::vector<codew> &)> &lower_frames = {});
+
+// Replaces "X$ = X$ + A$" with an append in place, returns true if changed.
+bool optimize_appends(std::vector<codew> &code);

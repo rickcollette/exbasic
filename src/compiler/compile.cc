@@ -1681,7 +1681,7 @@ int compiler::compile_file(std::string iname, std::string output_filename,
         s.emit_tok("TOK_END");
         // Resolve FUNC frame markers.
         {
-            auto err = exb_finalize(s, s.blocks[std::string()], module_object_mode);
+            auto err = exb_finalize(s, s.blocks[std::string()], module_object_mode, optimize);
             if(err.size())
             {
                 std::cerr << iname << ": " << err << "\n";
@@ -1755,8 +1755,11 @@ int compiler::compile_file(std::string iname, std::string output_filename,
             for(const auto &function : s.funcs)
                 if(function.second.defined)
                     entry_labels.insert(s.label_prefix + function.first);
-        do_peephole(s.full_code(), extended, entry_labels);
+        do_peephole(s.full_code(), extended, entry_labels,
+                    [&](std::vector<codew> &code) { exb_lower_frames(s, code); });
     }
+    else
+        exb_lower_frames(s, s.full_code());
     // Memory for the graphics modes opened with a FUNC frame active
     startup_needs needs = imported_needs;
     exb_screen_memory(s, module_object_mode, needs.screen_gap, needs.pm_pages);
@@ -1836,7 +1839,7 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                  "long_stack_2 = long_low_2\nlong_stack_3 = long_low_3\n";
     if(native_code)
         ofile << "; Native code\n"
-                 "\t.importzp\tsptr, saddr, cptr, next_instruction, tmp1, tmp2, tmp3, nat_stk\n"
+                 "\t.importzp\tsptr, saddr, cptr, next_instruction, tmp1, tmp2, tmp3, nat_stk, frame_ptr\n"
                  "\t.import\tstack_l, stack_h\n";
     for(auto &h : native_helpers)
         ofile << (h == "long_hi" ? "\t.importzp\t" : "\t.import\t") << h << "\n";

@@ -53,6 +53,10 @@ All notable changes to exBASIC are documented here.
 - Floating point comparisons are about 30% faster and can't overflow.
 - Programs only include the routines they use of strings, `TEXT` and `LONG`: a
   program with strings is about 800 bytes smaller, one with `LONG` about 1,100.
+- Calls to a `FUNC` are about 4 times faster and the functions take less memory:
+  parameters and `LOCAL` variables have their own instructions, and are
+  compiled to machine code as the other variables. `S$ = S$ + ...` with a local
+  string adds to the string in place, 7 times faster with long strings.
 - `LONG` values print 7 times faster, multiply 4 times faster and divide 3 times
   faster. Copying `TEXT`, `RIGHT$`, `MID$` and `LTRIM$` are also faster.
 - `LONG` uses 10 bytes of page zero, below $CB, and, without floating point,

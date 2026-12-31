@@ -284,7 +284,13 @@ BASE_AS_SRC=\
     src/interp/eqbyte.asm\
     src/interp/for.asm\
     src/interp/for_exit.asm\
+    src/interp/framead.asm\
     src/interp/frameaddr.asm\
+    src/interp/framedpoke.asm\
+    src/interp/frameload.asm\
+    src/interp/framestore.asm\
+    src/interp/framestr.asm\
+    src/interp/frameword.asm\
     src/interp/framegap.asm\
     src/interp/framenone.asm\
     src/interp/frameset.asm\

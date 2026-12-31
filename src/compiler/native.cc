@@ -92,7 +92,7 @@ class native_gen
             return 2;
         if(opnd[0] == '#' || opnd[0] == '(' || opnd.compare(0, 3, "tmp") == 0 ||
            opnd.compare(0, 7, "nat_stk") == 0 || opnd.compare(0, 4, "sptr") == 0 ||
-           opnd.compare(0, 5, "saddr") == 0 || opnd.compare(0, 4, "cptr") == 0)
+           opnd.compare(0, 5, "saddr") == 0 || opnd.compare(0, 9, "frame_ptr") == 0 || opnd.compare(0, 4, "cptr") == 0)
             return 2;
         return 3;
     }
@@ -144,7 +144,9 @@ class native_gen
             "TOK_LONG_MOD",    "TOK_LONG_NEG",    "TOK_LONG_AND",   "TOK_LONG_OR",
             "TOK_LONG_EXOR",   "TOK_LONG_EQ",     "TOK_LONG_NEQ",   "TOK_LONG_LT",
             "TOK_LONG_GT",
-            "TOK_RET",         "TOK_CRET",        "TOK_CNRET"};
+            "TOK_RET",         "TOK_CRET",        "TOK_CNRET",
+            "TOK_FRAME_ENTER", "TOK_FRAME_LEAVE", "TOK_FRAME_ADDR", "TOK_FRAME_LOAD",
+            "TOK_PUSH_FRAME_LOAD", "TOK_FRAME_STORE", "TOK_FRAME_POP", "TOK_FRAME_DPOKE"};
         return s;
     }
 
@@ -184,9 +186,12 @@ class native_gen
         auto is_w = [&](size_t n) { return op(i, n).is_word() || op(i, n).is_sword(); };
         auto is_d = [&](size_t n) { return op(i, n).is_dword(); };
         if(t == "TOK_BYTE" || t == "TOK_PUSH_BYTE" || t == "TOK_EQ_BYTE" || t == "TOK_DIV_POW2" ||
-           t == "TOK_POKE_AX_BYTE" || t == "TOK_BYTE_PEEK" || t == "TOK_BYTE_POKE")
+           t == "TOK_POKE_AX_BYTE" || t == "TOK_BYTE_PEEK" || t == "TOK_BYTE_POKE" ||
+           t == "TOK_FRAME_LOAD" || t == "TOK_PUSH_FRAME_LOAD" || t == "TOK_FRAME_STORE" ||
+           t == "TOK_FRAME_POP" || t == "TOK_FRAME_DPOKE")
             return nops == 1 && is_b(0);
-        if(t == "TOK_NUM" || t == "TOK_PUSH_NUM" || t == "TOK_NUM_POKE")
+        if(t == "TOK_FRAME_ENTER" || t == "TOK_FRAME_LEAVE" || t == "TOK_FRAME_ADDR" ||
+           t == "TOK_NUM" || t == "TOK_PUSH_NUM" || t == "TOK_NUM_POKE")
             return nops == 1 && is_w(0);
         if(t == "TOK_LONG_NUM")
             return nops == 1 && is_d(0);
@@ -1022,6 +1027,8 @@ class native_gen
             "TOK_VAR_LOAD", "TOK_NUM",       "TOK_BYTE",        "TOK_0",
             "TOK_1",        "TOK_VAR_SADDR", "TOK_VAR_ADDR",    "TOK_VAR_ADD_VAR",
             "TOK_CSTRING",  "TOK_BYTE_PEEK", "TOK_VAR_STORE_0", "TOK_END",
+            "TOK_FRAME_LOAD", "TOK_FRAME_ADDR", "TOK_FRAME_POP", "TOK_FRAME_ENTER",
+            "TOK_FRAME_LEAVE", "TOK_POP",
             "TOK_TIME",     "TOK_RAND",      "TOK_FOR_NEXT_JUMP", "TOK_FOR_NEXT"};
         for(int steps = 0; steps < 16; steps++, j++)
         {
@@ -1104,7 +1111,8 @@ class native_gen
     {
         static const std::set<std::string> pushers = {
             "TOK_PUSH",     "TOK_PUSH_0",        "TOK_PUSH_1",          "TOK_PUSH_BYTE",
-            "TOK_PUSH_NUM", "TOK_PUSH_VAR_LOAD", "TOK_PUSH_VAR_ADD_VAR"};
+            "TOK_PUSH_NUM", "TOK_PUSH_VAR_LOAD", "TOK_PUSH_VAR_ADD_VAR",
+            "TOK_PUSH_FRAME_LOAD"};
         static const std::set<std::string> users = {
             "TOK_ADD", "TOK_SUB", "TOK_BIT_AND", "TOK_BIT_OR", "TOK_BIT_EXOR", "TOK_EQ",
             "TOK_NEQ", "TOK_LT",  "TOK_GT",      "TOK_POP"};
@@ -1115,7 +1123,8 @@ class native_gen
             "TOK_SHL8",     "TOK_EQ_BYTE",  "TOK_COMP_0",    "TOK_L_NOT",     "TOK_PEEK",
             "TOK_DPEEK",    "TOK_POKE",     "TOK_DPOKE",     "TOK_POKE_AX_BYTE",
             "TOK_BYTE_PEEK", "TOK_BYTE_POKE", "TOK_NUM_POKE", "TOK_INC",       "TOK_DEC",
-            "TOK_INCVAR",   "TOK_DECVAR",   "TOK_DIV_POW2"};
+            "TOK_INCVAR",   "TOK_DECVAR",   "TOK_DIV_POW2",  "TOK_FRAME_LOAD",
+            "TOK_FRAME_ADDR", "TOK_FRAME_STORE", "TOK_FRAME_DPOKE"};
         int depth = 1;
         for(size_t k = 1; k < 64; k++)
         {
@@ -1158,11 +1167,19 @@ class native_gen
         bool left = false;  // the operand is the left side (from a slot)
         bool cnst = false;  // a known constant
         int val = 0;        // value of the constant
+        int frame = -1;     // offset in the frame of the FUNC
         std::string lo, hi; // assembly operands
     };
 
+    int frame_offset(size_t i) { return op(i, 0).get_val() & 0xFFFF; }
+
+    // Instruction with a word of the frame, "lda (frame_ptr), y", as Y is
+    // loaded with the offset
+    void frame_op(const std::string &ins) { a(ins + "\t(frame_ptr), y"); }
+    void frame_y(int offset) { a("ldy\t#" + std::to_string(offset)); }
+
     // Operand loaded by instruction i, if it is "PUSH_VAR_LOAD v",
-    // "PUSH_BYTE n", "PUSH_NUM n", "PUSH_0" or "PUSH_1".
+    // "PUSH_FRAME_LOAD n", "PUSH_BYTE n", "PUSH_NUM n", "PUSH_0" or "PUSH_1".
     bool push_operand(size_t i, operand &o)
     {
         auto &t = items[i].tok;
@@ -1173,6 +1190,8 @@ class native_gen
             o.lo = var(i, 0);
             o.hi = var(i, 0) + "+1";
         }
+        else if(t == "TOK_PUSH_FRAME_LOAD")
+            o.frame = frame_offset(i);
         else if(t == "TOK_PUSH_0" || t == "TOK_PUSH_1")
         {
             o.cnst = true;
@@ -1306,6 +1325,22 @@ class native_gen
             a("inc\tsptr");
             return;
         }
+        if(o.frame >= 0)
+        {
+            if(ins == "adc")
+                a("clc");
+            if(ins == "sbc")
+                a("sec");
+            frame_y(o.frame);
+            frame_op(ins);
+            a("sta\ttmp1");
+            a("iny");
+            a("txa");
+            frame_op(ins);
+            a("tax");
+            a("lda\ttmp1");
+            return;
+        }
         // Small constants
         if(o.cnst && o.val >= 0 && o.val < 256)
         {
@@ -1362,6 +1397,43 @@ class native_gen
             a("stx\ttmp1");
             a("ora\ttmp1");
             return {'Z', false};
+        }
+        if(o.frame >= 0)
+        {
+            frame_y(o.frame);
+            if(k == C_EQ || k == C_NEQ)
+            {
+                frame_op("cmp");
+                a("bne\t:+");
+                a("iny");
+                a("txa");
+                frame_op("cmp");
+                a(":");
+                return {'Z', k == C_EQ};
+            }
+            if(k == C_LT)
+            {
+                // AX < operand
+                frame_op("cmp");
+                a("iny");
+                a("txa");
+                frame_op("sbc");
+            }
+            else
+            {
+                // AX > operand  <=>  operand < AX
+                a("sta\ttmp1");
+                a("stx\ttmp1+1");
+                frame_op("lda");
+                a("cmp\ttmp1");
+                a("iny");
+                frame_op("lda");
+                a("sbc\ttmp1+1");
+            }
+            a("bvc\t:+");
+            a("eor\t#$80");
+            a(":");
+            return {'N', true};
         }
         if(k == C_EQ || k == C_NEQ)
         {
@@ -1993,6 +2065,64 @@ class native_gen
                 return 2;
             }
         }
+        // The address of a word in the frame, or the word, used to access memory
+        if(t == "TOK_FRAME_LOAD" && is_mem(peek_tok(i, 1)))
+        {
+            frame_y(frame_offset(i));
+            frame_op("lda");
+            a("sta\ttmp1");
+            a("iny");
+            frame_op("lda");
+            a("sta\ttmp1+1");
+            mem_tmp1(i + 1);
+            return 2;
+        }
+        if(t == "TOK_FRAME_ADDR" && frame_offset(i) < 255 &&
+           (peek_tok(i, 1) == "TOK_INC" || peek_tok(i, 1) == "TOK_DEC"))
+        {
+            bool inc = peek_tok(i, 1) == "TOK_INC";
+            a("clc");
+            frame_y(frame_offset(i));
+            frame_op("lda");
+            a(inc ? "adc\t#1" : "adc\t#$FF");
+            frame_op("sta");
+            a("iny");
+            frame_op("lda");
+            a(inc ? "adc\t#0" : "adc\t#$FF");
+            frame_op("sta");
+            return 2;
+        }
+        if(t == "TOK_FRAME_POP" && ax_dead(i + 1))
+        {
+            // The parameters are always in the interpreter stack
+            flush();
+            a("ldx\tsptr");
+            frame_y(frame_offset(i));
+            a("lda\tstack_l, x");
+            frame_op("sta");
+            a("iny");
+            a("lda\tstack_h, x");
+            frame_op("sta");
+            a("inc\tsptr");
+            return 1;
+        }
+        if(t == "TOK_FRAME_STORE" || t == "TOK_FRAME_POP")
+        {
+            // Both leave the value in AX
+            if(t == "TOK_FRAME_POP")
+                gen_simple(i, "TOK_POP");
+            bool keep = !ax_dead(i + 1);
+            frame_y(frame_offset(i));
+            frame_op("sta");
+            if(keep)
+                a("pha");
+            a("iny");
+            a("txa");
+            frame_op("sta");
+            if(keep)
+                a("pla");
+            return 1;
+        }
         // "c * v": BYTE c, PUSH_VAR_LOAD v, MUL
         if(t == "TOK_BYTE" && op(i, 0).is_byte() && peek_tok(i, 1) == "TOK_PUSH_VAR_LOAD" &&
            peek_tok(i, 2) == "TOK_MUL")
@@ -2085,7 +2215,8 @@ class native_gen
             return 1;
         }
         if(t == "TOK_PUSH_0" || t == "TOK_PUSH_1" || t == "TOK_PUSH_BYTE" ||
-           t == "TOK_PUSH_NUM" || t == "TOK_PUSH_VAR_LOAD" || t == "TOK_PUSH_VAR_ADD_VAR")
+           t == "TOK_PUSH_NUM" || t == "TOK_PUSH_VAR_LOAD" || t == "TOK_PUSH_VAR_ADD_VAR" ||
+           t == "TOK_PUSH_FRAME_LOAD")
         {
             push(i);
             gen_simple(i, "TOK_" + t.substr(9));
@@ -2198,6 +2329,66 @@ class native_gen
         {
             a("lda\t" + var(i, 0));
             a("ldx\t" + var(i, 0) + "+1");
+        }
+        else if(t == "TOK_FRAME_LOAD")
+        {
+            frame_y(frame_offset(i) + 1);
+            frame_op("lda");
+            a("tax");
+            a("dey");
+            frame_op("lda");
+        }
+        else if(t == "TOK_FRAME_ADDR")
+        {
+            int offset = frame_offset(i);
+            a("lda\tframe_ptr");
+            a("ldx\tframe_ptr+1");
+            if(offset)
+            {
+                a("clc");
+                a("adc\t#<" + std::to_string(offset));
+            }
+            if(offset && offset < 256)
+            {
+                a("bcc\t:+");
+                a("inx");
+                a(":");
+            }
+            else if(offset)
+            {
+                a("tay");
+                a("txa");
+                a("adc\t#>" + std::to_string(offset));
+                a("tax");
+                a("tya");
+            }
+        }
+        else if(t == "TOK_FRAME_DPOKE")
+        {
+            a("pha");
+            frame_y(frame_offset(i));
+            frame_op("lda");
+            a("sta\ttmp1");
+            a("iny");
+            frame_op("lda");
+            a("sta\ttmp1+1");
+            a("ldy\t#1");
+            a("txa");
+            a("sta\t(tmp1), y");
+            a("dey");
+            a("pla");
+            a("sta\t(tmp1), y");
+        }
+        else if(t == "TOK_FRAME_ENTER" || t == "TOK_FRAME_LEAVE")
+        {
+            flush();
+            std::string helper = t == "TOK_FRAME_ENTER" ? "nat_frame_enter" : "nat_frame_leave";
+            a("lda\t#<" + opexpr(i, 0));
+            a("sta\ttmp1");
+            a("lda\t#>" + opexpr(i, 0));
+            a("sta\ttmp1+1");
+            a("jsr\t" + helper);
+            helpers.insert(helper);
         }
         else if(t == "TOK_VAR_ADDR")
         {

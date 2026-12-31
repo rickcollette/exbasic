@@ -57,7 +57,10 @@ void exb_screen_memory(parse &s, bool module_mode, unsigned &gap, unsigned &page
 // Called after parsing: resolves the recursion save/restore markers in the
 // code. Returns an error message, or an empty string.
 std::string exb_finalize(parse &s, std::vector<codew> &code,
-                         bool module_mode = false);
+                         bool module_mode, bool optimize);
+
+// Replaces the access to the variables in FUNC frames with offsets in the frame
+void exb_lower_frames(parse &s, std::vector<codew> &code);
 
 // Returns the assembly source for the COMMON variables table, or an empty
 // string if not needed.

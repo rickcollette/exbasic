@@ -68,9 +68,9 @@ the default build; the "bytecode" column is `-no-native`.
 | `Z = X / 4`           |           86 |      290 |
 | `Z = X / Y`           |          130 |      612 |
 | `Z = X MOD Y`         |          134 |      608 |
-| `Z = F(X)` (a `FUNC` returning `N + 1`) | 156 | 748 |
 | `T$ = S$`             |          221 |      305 |
 | `Z = X * Y`           |          279 |      525 |
+| `Z = F(X)` (a `FUNC` returning `N + 1`) | 411 | 1,163 |
 | `T$ = STR$(X)`        |          527 |      609 |
 | `T$ = S$ + S$`        |          961 |    1,045 |
 | `R% = P% + Q%`        |        1,092 |    1,162 |

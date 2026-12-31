@@ -563,6 +563,17 @@ static int pow2_shift(int x)
     return 0;
 }
 
+// Shorter sequences with the instructions that access the FUNC frame
+static std::vector<peep_rule> make_frame_rules()
+{
+    return {
+        // Parameters
+        {"TOK_POP TOK_FRAME_STORE", "TOK_FRAME_POP"},
+        // Results: the frame has the address of the variable
+        {"TOK_PUSH_FRAME_LOAD %b:x TOK_SADDR TOK_POP TOK_DPOKE", "TOK_FRAME_DPOKE $x"},
+    };
+}
+
 // Fuse common instruction sequences into the extended instructions.  This
 // runs last, so the other rules never see the extended instructions.
 static std::vector<peep_rule> make_fuse_rules()
@@ -595,6 +606,65 @@ static std::vector<peep_rule> make_fuse_rules()
     };
 }
 
+// Appends in place:  "X$ = X$ + A$ + B$"  is compiled as
+//      VAR_SADDR x  VAR_LOAD x  TSTR_SET t  A$  TSTR_ADD t  B$  TSTR_ADD t  COPY_STR
+// and is converted to  "X$ =+ A$ : X$ =+ B$":
+//      VAR_SADDR x  A$  CAT_STR  B$  CAT_STR
+// This is only valid if the terms don't read X$ or change SADDR.
+bool optimize_appends(std::vector<codew> &code)
+{
+    bool changed = false;
+    for(size_t i = 0; i + 6 < code.size(); i++)
+    {
+        if(!code[i].is_tok("TOK_VAR_SADDR") || !code[i + 1].is_varn() ||
+           !code[i + 2].is_tok("TOK_VAR_LOAD") || !code[i + 3].is_varn() ||
+           !code[i + 4].is_tok("TOK_TSTR_SET") || !code[i + 5].is_varn())
+            continue;
+        int x = code[i + 1].get_varn(), t = code[i + 5].get_varn();
+        if(code[i + 3].get_varn() != x)
+            continue;
+        std::vector<size_t> adds;
+        size_t end = 0;
+        for(size_t j = i + 6; j < code.size(); j++)
+        {
+            auto &c = code[j];
+            if(c.is_label() || (c.is_varn() && c.get_varn() == x))
+                break;
+            if(c.is_tok("TOK_TSTR_ADD") && j + 1 < code.size() && code[j + 1].is_varn() &&
+               code[j + 1].get_varn() == t)
+            {
+                adds.push_back(j);
+                j++;
+                continue;
+            }
+            if(c.is_tok("TOK_COPY_STR"))
+            {
+                if(!adds.empty() && adds.back() + 2 == j)
+                    end = j;
+                break;
+            }
+            if(c.is_tok("TOK_CALL") || c.is_tok("TOK_USR_CALL") || c.is_tok("TOK_SADDR") ||
+               c.is_tok("TOK_VAR_SADDR") || c.is_tok("TOK_PUSH_SADDR") ||
+               c.is_tok("TOK_POP_SADDR") || c.is_tok("TOK_CAT_STR") ||
+               c.is_tok("TOK_FP_STORE") || c.is_tok("TOK_POKE") || c.is_tok("TOK_DPOKE") ||
+               (c.is_varn() && c.get_varn() == t))
+                break;
+        }
+        if(!end)
+            continue;
+        // Rewrite from the end, so the positions stay valid
+        code.erase(code.begin() + end);
+        for(size_t k = adds.size(); k-- > 0;)
+        {
+            code.erase(code.begin() + adds[k] + 1);
+            code[adds[k]] = codew::ctok("TOK_CAT_STR", code[adds[k]].linenum());
+        }
+        code.erase(code.begin() + i + 2, code.begin() + i + 6);
+        changed = true;
+    }
+    return changed;
+}
+
 // Implements a simple peephole optimizer
 class peephole
 {
@@ -611,6 +681,7 @@ class peephole
     peep_rules label_target_rules;
     peep_rules print_char_rules;
     peep_rules iochn_rules;
+    peep_rules frame_rules;
     peep_rules fuse_rules;
     void replace_range(size_t begin, size_t end, std::vector<codew> &&replacement)
     {
@@ -696,63 +767,6 @@ class peephole
         for(size_t i = code.size(); i-- > 0;)
             if(remove[i])
                 code.erase(code.begin() + i);
-    }
-
-    // Appends in place:  "X$ = X$ + A$ + B$"  is compiled as
-    //      VAR_SADDR x  VAR_LOAD x  TSTR_SET t  A$  TSTR_ADD t  B$  TSTR_ADD t  COPY_STR
-    // and is converted to  "X$ =+ A$ : X$ =+ B$":
-    //      VAR_SADDR x  A$  CAT_STR  B$  CAT_STR
-    // This is only valid if the terms don't read X$ or change SADDR.
-    void append_in_place()
-    {
-        for(size_t i = 0; i + 6 < code.size(); i++)
-        {
-            if(!code[i].is_tok("TOK_VAR_SADDR") || !code[i + 1].is_varn() ||
-               !code[i + 2].is_tok("TOK_VAR_LOAD") || !code[i + 3].is_varn() ||
-               !code[i + 4].is_tok("TOK_TSTR_SET") || !code[i + 5].is_varn())
-                continue;
-            int x = code[i + 1].get_varn(), t = code[i + 5].get_varn();
-            if(code[i + 3].get_varn() != x)
-                continue;
-            std::vector<size_t> adds;
-            size_t end = 0;
-            for(size_t j = i + 6; j < code.size(); j++)
-            {
-                auto &c = code[j];
-                if(c.is_label() || (c.is_varn() && c.get_varn() == x))
-                    break;
-                if(c.is_tok("TOK_TSTR_ADD") && j + 1 < code.size() && code[j + 1].is_varn() &&
-                   code[j + 1].get_varn() == t)
-                {
-                    adds.push_back(j);
-                    j++;
-                    continue;
-                }
-                if(c.is_tok("TOK_COPY_STR"))
-                {
-                    if(!adds.empty() && adds.back() + 2 == j)
-                        end = j;
-                    break;
-                }
-                if(c.is_tok("TOK_CALL") || c.is_tok("TOK_USR_CALL") || c.is_tok("TOK_SADDR") ||
-                   c.is_tok("TOK_VAR_SADDR") || c.is_tok("TOK_PUSH_SADDR") ||
-                   c.is_tok("TOK_POP_SADDR") || c.is_tok("TOK_CAT_STR") ||
-                   c.is_tok("TOK_FP_STORE") || c.is_tok("TOK_POKE") || c.is_tok("TOK_DPOKE") ||
-                   (c.is_varn() && c.get_varn() == t))
-                    break;
-            }
-            if(!end)
-                continue;
-            // Rewrite from the end, so the positions stay valid
-            code.erase(code.begin() + end);
-            for(size_t k = adds.size(); k-- > 0;)
-            {
-                code.erase(code.begin() + adds[k] + 1);
-                code[adds[k]] = codew::ctok("TOK_CAT_STR", code[adds[k]].linenum());
-            }
-            code.erase(code.begin() + i + 2, code.begin() + i + 6);
-            changed = true;
-        }
     }
 
     // Unused labels removal
@@ -923,7 +937,8 @@ class peephole
 
   public:
     peephole(std::vector<codew> &code, bool extended,
-             const std::set<std::string> &entry_labels)
+             const std::set<std::string> &entry_labels,
+             const std::function<void(std::vector<codew> &)> &lower_frames)
         : code(code), entry_labels(entry_labels), rules("main", make_peephole_rules()),
           expand_push_rules("expand-push", make_expand_push_rules()),
           expand_rules("expand-number", make_expand_number_rules()),
@@ -933,9 +948,8 @@ class peephole
           label_target_rules("label-target", make_label_target_rules()),
           print_char_rules("print-char", make_print_char_rules()),
           iochn_rules("iochn", make_iochn_rules()),
-          fuse_rules("fuse", make_fuse_rules())
+          frame_rules("frame", make_frame_rules()), fuse_rules("fuse", make_fuse_rules())
     {
-        append_in_place();
         run_rules(expand_push_rules);
         run_rules(expand_rules);
         do
@@ -952,7 +966,10 @@ class peephole
         run_rules(shorten_rules);
         run_rules(fold_push_rules);
         run_rules(fold_saddr_rules);
+        if(lower_frames)
+            lower_frames(code);
         remove_saddr_saves();
+        run_rules(frame_rules);
         if(extended)
         {
             fuse_for_loops();
@@ -963,7 +980,8 @@ class peephole
 };
 
 void do_peephole(std::vector<codew> &code, bool extended,
-                 const std::set<std::string> &entry_labels)
+                 const std::set<std::string> &entry_labels,
+                 const std::function<void(std::vector<codew> &)> &lower_frames)
 {
-    peephole pp(code, extended, entry_labels);
+    peephole pp(code, extended, entry_labels, lower_frames);
 }

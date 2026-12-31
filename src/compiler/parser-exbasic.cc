@@ -40,6 +40,7 @@
 // functions can be called before they are defined.
 
 #include "parser-exbasic.h"
+#include "peephole.h"
 #include "parser-actions.h"
 #include "parser.h"
 #include <functional>
@@ -654,6 +655,17 @@ static void emit_named_result(parse &s, const parse::func_info &f, size_t index)
 {
     auto type = f.results[index].type;
     auto source = exb_local_key(f.name, vkey(f.results[index]));
+    if(type == VT_WORD || type == VT_UWORD)
+    {
+        // This order has a shorter form, see make_frame_rules
+        s.emit_tok("TOK_VAR_LOAD");
+        s.emit_varn(source);
+        s.emit_tok("TOK_PUSH");
+        emit_result_destination(s, f.name, index);
+        s.emit_tok("TOK_POP");
+        s.emit_tok("TOK_DPOKE");
+        return;
+    }
     emit_result_destination(s, f.name, index);
     if(type == VT_LONG)
     {
@@ -778,7 +790,9 @@ bool exb_E_FUNC_DEF(parse &s)
     // Named results start as zero
     if(f.named_results)
         for(auto &r : f.results)
-            emit_zero(s, exb_local_key(f.name, vkey(r)), r.type);
+            // The strings of a new frame are empty
+            if(r.type != VT_STRING)
+                emit_zero(s, exb_local_key(f.name, vkey(r)), r.type);
     return true;
 }
 
@@ -808,7 +822,10 @@ bool exb_E_FUNC_LOCAL(parse &s)
         f.locals.push_back(k);
         if(v.explicit_type)
             s.typed_vars[typed_scope_key(f.name, v.name)] = k;
-        emit_zero(s, k, v.type);
+        // The strings of a new frame are empty, but in a loop this statement can
+        // be executed again
+        if(v.type != VT_STRING || s.jumps.empty() || s.jumps.back().type != LT_FUNC)
+            emit_zero(s, k, v.type);
     }
     s.add_source(text);
     return true;
@@ -2592,7 +2609,7 @@ static void infer_string_storage(parse &s, bool module_mode)
 }
 
 std::string exb_finalize(parse &s, std::vector<codew> &code,
-                         bool module_mode)
+                         bool module_mode, bool optimize)
 {
     propagate_startup_constants(s, code);
     mark_startup_path(s, code);
@@ -2645,6 +2662,9 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
     // The call above intentionally runs before full_code() has flattened
     // function blocks into the main bytecode vector.
     code = s.full_code();
+    // Before removing the hidden strings that this leaves without use
+    if(optimize)
+        optimize_appends(code);
 
     // Parsing a numeric expression can tentatively enter STR_EXPR.  For
     // example, the '+' after LEN(S$) first looks like concatenation; parser
@@ -2677,16 +2697,20 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
     // descriptors use their representation width. An owned legacy STRING
     // has a two-byte descriptor followed by capacity, length and 255 data
     // bytes, matching the managed bounded-string layout.
-    std::map<std::string, unsigned> offsets;
     for(auto &entry : s.funcs)
     {
         auto &f = entry.second;
         unsigned offset = 0;
-        for(const auto &key : f.locals)
+        // The values first, as the first 256 bytes have shorter code
+        auto order = f.locals;
+        std::stable_partition(order.begin(), order.end(), [&](const std::string &key) {
+            return !s.bounded_buffers.count(key) &&
+                   (var_type(s, key) != VT_STRING || f.reference_locals.count(key));
+        });
+        for(const auto &key : order)
         {
             auto t = var_type(s, key);
             f.frame_offsets[key] = offset;
-            offsets[key] = offset;
             auto bounded = s.bounded_buffers.find(key);
             if(bounded != s.bounded_buffers.end())
                 offset += bounded->second.capacity +
@@ -2702,156 +2726,190 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
         f.frame_size = offset;
     }
 
+    return std::string();
+}
+
+void exb_lower_frames(parse &s, std::vector<codew> &code)
+{
+    std::map<std::string, unsigned> offsets;
+    for(const auto &f : s.funcs)
+        offsets.insert(f.second.frame_offsets.begin(), f.second.frame_offsets.end());
+
     const std::string prefix = "eb_frame_";
     std::vector<codew> out;
-    auto tok = [&](const std::string &name, int line) {
-        out.push_back(codew::ctok(name, line));
+    int line = 0;
+    auto tok = [&](const char *name) { out.push_back(codew::ctok(name, line)); };
+    auto word = [&](unsigned value) { out.push_back(codew::cword(int(value), line)); };
+    auto byte = [&](unsigned value) { out.push_back(codew::cbyte(int(value), line)); };
+    auto addr = [&](unsigned offset) { tok("TOK_FRAME_ADDR"); word(offset); };
+    auto saddr = [&](unsigned offset) { addr(offset); tok("TOK_SADDR"); };
+    // Loads a word, replacing AX
+    auto load = [&](unsigned offset) {
+        if(offset < 255)
+        {
+            tok("TOK_FRAME_LOAD");
+            byte(offset);
+        }
+        else
+        {
+            addr(offset);
+            tok("TOK_DPEEK");
+        }
     };
-    auto word = [&](unsigned value, int line) {
-        out.push_back(codew::cword(int(value), line));
+    auto push_load = [&](unsigned offset) {
+        if(offset < 255)
+        {
+            tok("TOK_PUSH_FRAME_LOAD");
+            byte(offset);
+        }
+        else
+        {
+            tok("TOK_PUSH");
+            load(offset);
+        }
+    };
+    // Stores AX and keeps its value
+    auto store = [&](unsigned offset) {
+        if(offset < 255)
+        {
+            tok("TOK_FRAME_STORE");
+            byte(offset);
+        }
+        else
+        {
+            tok("TOK_PUSH");
+            saddr(offset);
+            tok("TOK_POP");
+            tok("TOK_DPOKE");
+            load(offset);
+        }
+    };
+    // Prepares the strings and TEXT buffers of a new frame: the address of the
+    // buffer, that follows it, the capacity and the length
+    auto init_buffers = [&](const parse::func_info &f) {
+        for(const auto &key : f.locals)
+        {
+            unsigned offset = f.frame_offsets.at(key);
+            auto bounded = s.bounded_buffers.find(key);
+            if(bounded != s.bounded_buffers.end() && bounded->second.type != VT_STRING)
+            {
+                saddr(offset);
+                addr(offset + 4);
+                tok("TOK_DPOKE");
+                saddr(offset + 2);
+                tok("TOK_NUM");
+                word(bounded->second.capacity);
+                tok("TOK_DPOKE");
+                saddr(offset + 4);
+                tok("TOK_0");
+                tok("TOK_DPOKE");
+            }
+            else if(bounded != s.bounded_buffers.end() ||
+                    (var_type(s, key) == VT_STRING && !f.reference_locals.count(key)))
+            {
+                tok("TOK_FRAME_STRING");
+                word(offset);
+                byte(bounded != s.bounded_buffers.end() ? unsigned(bounded->second.capacity)
+                                                        : 255u);
+            }
+        }
     };
     for(size_t i = 0; i < code.size(); i++)
     {
-        if((code[i].is_tok("TOK__FRAME_SAVE") || code[i].is_tok("TOK__FRAME_LOAD")) &&
-           i + 1 < code.size() && code[i + 1].is_sword())
+        line = code[i].linenum();
+        bool enter = code[i].is_tok("TOK__FRAME_SAVE");
+        if((enter || code[i].is_tok("TOK__FRAME_LOAD")) && i + 1 < code.size() &&
+           code[i + 1].is_sword())
         {
-            bool enter = code[i].is_tok("TOK__FRAME_SAVE");
-            auto name = code[i + 1].get_str().substr(prefix.size());
-            auto &f = s.funcs[name];
-            int line = code[i].linenum();
-            if(!f.frame_size)
-            {
-                i++;
-                continue;
-            }
-            tok(enter ? "TOK_FRAME_ENTER" : "TOK_FRAME_LEAVE", line);
-            word(f.frame_size, line);
+            auto &f = s.funcs[code[i + 1].get_str().substr(prefix.size())];
             i++;
-            if(!enter)
+            if(!f.frame_size)
                 continue;
-            // Initialize owned STRING descriptors to point at the buffer
-            // immediately following them, and clear the initial length.
-            for(const auto &key : f.locals)
-            {
-                auto bounded = s.bounded_buffers.find(key);
-                if(bounded != s.bounded_buffers.end())
-                {
-                    unsigned offset = f.frame_offsets[key];
-                    tok("TOK_FRAME_ADDR", line); word(offset + 2, line);
-                    tok("TOK_SADDR", line);
-                    tok(bounded->second.type == VT_STRING ? "TOK_BYTE" : "TOK_NUM", line);
-                    if(bounded->second.type == VT_STRING)
-                        out.push_back(codew::cbyte(int(bounded->second.capacity), line));
-                    else
-                        word(bounded->second.capacity, line);
-                    tok(bounded->second.type == VT_STRING ? "TOK_POKE" : "TOK_DPOKE", line);
-                    tok("TOK_FRAME_ADDR", line); word(offset, line);
-                    tok("TOK_SADDR", line);
-                    tok("TOK_FRAME_ADDR", line);
-                    word(offset + (bounded->second.type == VT_STRING ? 3u : 4u), line);
-                    tok("TOK_DPOKE", line);
-                    tok("TOK_FRAME_ADDR", line);
-                    word(offset + (bounded->second.type == VT_STRING ? 3u : 4u), line);
-                    tok("TOK_SADDR", line); tok("TOK_0", line);
-                    tok(bounded->second.type == VT_STRING ? "TOK_POKE" : "TOK_DPOKE", line);
-                }
-                else if(var_type(s, key) == VT_STRING && !f.reference_locals.count(key))
-                {
-                    unsigned offset = f.frame_offsets[key];
-                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_SADDR", line);
-                    tok("TOK_FRAME_ADDR", line); word(offset + 3, line); tok("TOK_DPOKE", line);
-                    tok("TOK_FRAME_ADDR", line); word(offset + 2, line); tok("TOK_SADDR", line);
-                    tok("TOK_BYTE", line); out.push_back(codew::cbyte(255, line)); tok("TOK_POKE", line);
-                    tok("TOK_FRAME_ADDR", line); word(offset + 3, line); tok("TOK_SADDR", line);
-                    tok("TOK_0", line); tok("TOK_POKE", line);
-                }
-            }
+            tok(enter ? "TOK_FRAME_ENTER" : "TOK_FRAME_LEAVE");
+            word(f.frame_size);
+            if(enter)
+                init_buffers(f);
             continue;
         }
 
         if(code[i].is_tok("TOK__TSTR_TEXT") && i + 1 < code.size() && code[i + 1].is_varn())
         {
-            int line = code[i].linenum();
             auto local = offsets.find(code[i + 1].get_varname());
-            tok("TOK_PUSH", line); tok("TOK_PUSH_SADDR", line);
+            tok("TOK_PUSH");
+            tok("TOK_PUSH_SADDR");
             if(local != offsets.end())
-            {
-                tok("TOK_FRAME_ADDR", line); word(local->second, line);
-                tok("TOK_SADDR", line);
-            }
+                saddr(local->second);
             else
             {
-                tok("TOK_VAR_SADDR", line);
+                tok("TOK_VAR_SADDR");
                 out.push_back(code[i + 1]);
             }
-            tok("TOK_POP", line); tok("TOK_TEXT_TO_STRING", line);
-            tok("TOK_POP_SADDR", line);
+            tok("TOK_POP");
+            tok("TOK_TEXT_TO_STRING");
+            tok("TOK_POP_SADDR");
             i++;
             continue;
         }
 
-        if(code[i].is_tok() && i + 1 < code.size() && code[i + 1].is_varn())
+        auto found = code[i].is_tok() && i + 1 < code.size() && code[i + 1].is_varn()
+                         ? offsets.find(code[i + 1].get_varname())
+                         : offsets.end();
+        if(found == offsets.end())
         {
-            auto found = offsets.find(code[i + 1].get_varname());
-            if(found != offsets.end())
-            {
-                auto name = code[i].get_tok();
-                int line = code[i].linenum();
-                unsigned offset = found->second;
-                if(name == "TOK_VAR_LOAD")
-                {
-                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_DPEEK", line);
-                }
-                else if(name == "TOK_VAR_ADDR")
-                {
-                    tok("TOK_FRAME_ADDR", line); word(offset, line);
-                }
-                else if(name == "TOK_VAR_SADDR")
-                {
-                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_SADDR", line);
-                }
-                else if(name == "TOK_VAR_STORE")
-                {
-                    tok("TOK_PUSH", line); tok("TOK_FRAME_ADDR", line); word(offset, line);
-                    tok("TOK_SADDR", line); tok("TOK_POP", line); tok("TOK_DPOKE", line);
-                }
-                else if(name == "TOK_VAR_STORE_0")
-                {
-                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_SADDR", line);
-                    tok("TOK_0", line); tok("TOK_DPOKE", line);
-                }
-                else if(name == "TOK_LONG_LOAD")
-                {
-                    tok("TOK_FRAME_ADDR", line); word(offset, line);
-                    tok("TOK_LONG_DPEEK", line);
-                }
-                else if(name == "TOK_TSTR_SET" || name == "TOK_TSTR_ADD")
-                {
-                    // PUSH_SADDR uses A while saving the destination, so save
-                    // the string expression first.  Reversing these two tokens
-                    // silently replaced the source pointer's low byte with the
-                    // high byte of SADDR for frame-local concatenations.
-                    tok("TOK_PUSH", line); tok("TOK_PUSH_SADDR", line);
-                    tok("TOK_FRAME_ADDR", line); word(offset, line);
-                    tok("TOK_SADDR", line); tok("TOK_POP", line);
-                    tok(name == "TOK_TSTR_SET" ? "TOK_COPY_STR" : "TOK_CAT_STR", line);
-                    tok("TOK_FRAME_ADDR", line); word(offset, line); tok("TOK_DPEEK", line);
-                    tok("TOK_POP_SADDR", line);
-                }
-                else
-                {
-                    // No pre-optimization source instruction should use a
-                    // local through another operand form.
-                    return "internal error: unsupported frame operand " + name;
-                }
-                i++;
-                continue;
-            }
+            out.push_back(code[i]);
+            continue;
         }
-        out.push_back(code[i]);
+        auto name = code[i].get_tok();
+        unsigned offset = found->second;
+        i++;
+        if(name == "TOK_VAR_LOAD")
+            load(offset);
+        else if(name == "TOK_PUSH_VAR_LOAD")
+            push_load(offset);
+        else if(name == "TOK_ADD_VAR")
+        {
+            push_load(offset);
+            tok("TOK_ADD");
+        }
+        else if(name == "TOK_VAR_ADDR")
+            addr(offset);
+        else if(name == "TOK_VAR_SADDR")
+            saddr(offset);
+        else if(name == "TOK_INCVAR" || name == "TOK_DECVAR")
+        {
+            addr(offset);
+            tok(name == "TOK_INCVAR" ? "TOK_INC" : "TOK_DEC");
+        }
+        else if(name == "TOK_VAR_STORE")
+            store(offset);
+        else if(name == "TOK_VAR_STORE_0")
+        {
+            tok("TOK_0");
+            store(offset);
+        }
+        else if(name == "TOK_LONG_LOAD")
+        {
+            addr(offset);
+            tok("TOK_LONG_DPEEK");
+        }
+        else if(name == "TOK_TSTR_SET" || name == "TOK_TSTR_ADD")
+        {
+            // PUSH_SADDR uses A while saving the destination, so save
+            // the string expression first.  Reversing these two tokens
+            // silently replaced the source pointer's low byte with the
+            // high byte of SADDR for frame-local concatenations.
+            tok("TOK_PUSH");
+            tok("TOK_PUSH_SADDR");
+            saddr(offset);
+            tok("TOK_POP");
+            tok(name == "TOK_TSTR_SET" ? "TOK_COPY_STR" : "TOK_CAT_STR");
+            load(offset);
+            tok("TOK_POP_SADDR");
+        }
+        else
+            throw std::runtime_error("internal error: unsupported frame operand " + name);
     }
     code.swap(out);
-    return std::string();
 }
 
 void exb_screen_memory(parse &s, bool module_mode, unsigned &gap, unsigned &pages)

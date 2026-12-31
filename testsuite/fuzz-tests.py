@@ -119,7 +119,10 @@ def int_program(r):
         statement(2)
     out += ["PRINT %s" % v for v in VARS]
     out.append('PRINT ' + ';",";'.join("%s(%d)" % (a, i) for a in "WY" for i in range(4)))
-    out += ["FUNC F(N)", " LOCAL Q", " Q=N+1", " RETURN Q EXOR N", "ENDFUNC"]
+    out += r.choice([["FUNC F(N)", " LOCAL Q", " Q=N+1", " RETURN Q EXOR N", "ENDFUNC"],
+                     ["FUNC F(N)", " IF N>7 THEN RETURN N-3", " RETURN N*2", "ENDFUNC"],
+                     ["FUNC F(N) R", " IF N&1", "  R=N/2", " ELSE", "  INC N", "  R=N", " ENDIF",
+                      "ENDFUNC"]])
     return out, None
 
 
@@ -419,8 +422,26 @@ def frame_program(r):
     return src, out
 
 
+# ---- The same programs, with the variables in the frame of a FUNC ----
+
+def in_function(program, local):
+    def build(r):
+        source, expected = program(r)
+        functions = next((i for i, line in enumerate(source) if line.startswith("FUNC ")),
+                         len(source))
+        arrays = [line for line in source[:functions] if line.startswith("DIM") and "(" in line]
+        body = [line for line in source[:functions] if not line.startswith("DIM")]
+        return (arrays + ["Test()", "FUNC Test()"] + ["LOCAL " + v for v in local] + body +
+                ["ENDFUNC"] + source[functions:], expected)
+    return build
+
+
 KINDS = {"int": int_program, "long": long_program, "string": string_program,
-         "flow": flow_program, "frame": frame_program}
+         "flow": flow_program, "frame": frame_program,
+         "localint": in_function(int_program, VARS + ["I1", "I2"]),
+         "locallong": in_function(long_program, ["A AS LONG", "B AS LONG", "C AS LONG",
+                                                 "U AS UWORD", "V AS UWORD"]),
+         "localstring": in_function(string_program, ["A$", "B$", "C$"])}
 
 
 def main():
