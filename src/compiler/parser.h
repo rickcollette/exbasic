@@ -282,6 +282,8 @@ class parse
     std::map<std::string, func_info> funcs;
     std::map<std::string, native_info> native_funcs;
     std::set<std::string> read_only_vars;
+    // Strings with its address used as a number or passed BYREF
+    std::set<std::string> string_pointers;
     std::string cur_func;                  // FUNC being parsed
     std::string cur_func_loop;             // its loop label
     std::vector<fcall_ctx> fcalls;         // nested calls being parsed
@@ -316,6 +318,12 @@ class parse
     {
         label_num++;
         return "jump_lbl_" + std::to_string(label_num);
+    }
+    // Label inside an expression, see peep_state::on_label
+    std::string new_expr_label()
+    {
+        label_num++;
+        return "expr_lbl_" + std::to_string(label_num);
     }
     std::string push_loop(LoopType type)
     {

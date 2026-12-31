@@ -2,6 +2,18 @@
 
 All notable changes to exBASIC are documented here.
 
+## Unreleased
+
+- Fixes loops that never ended when the counter started from a constant
+  (`I=0 : WHILE I<3`), and wrong branches on negative constants.
+- Fixes strings in a `FUNC` that were cut short, or that overwrote other
+  variables, when the string grew in a loop, was passed `BYREF` or had its
+  address taken with `&` or `ADR`. Such strings now reserve 255 characters.
+- Fixes `X <= 32767`, array and `POKE` stores with `AND`/`OR` in the value, and
+  output left on the wrong channel after a `FUNC` call in `PRINT #`.
+- Reports the right size for word, `LONG` and floating point arrays whose size
+  comes from a variable with a known value.
+
 ## [1.2.5] - 2026-12-03
 
 - Fixed in source patch | High | Target fitting should include provable startup heap allocations |

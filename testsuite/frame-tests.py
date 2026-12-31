@@ -134,6 +134,32 @@ PRINT FixedText
         assert "Known startup arrays: 46 bytes" in report_text
         assert "Unquantified startup arrays: 1" in report_text
 
+        # A size known only after constant propagation counts elements of every type
+        typed_source = root / "typed-arrays.bas"
+        typed_source.write_text(
+            """\
+Q1 = 2
+Q1 = Q1 * 2
+DIM W(Q1), F%(Q1)
+DIM U(Q1) AS UWORD
+DIM L(Q1) AS LONG
+PRINT "OK"
+""",
+            encoding="ascii",
+        )
+        typed_output = root / "typed-arrays.xex"
+        subprocess.run(
+            [str(compiler), "-no-native", "-g", "-o", str(typed_output), str(typed_source)],
+            env=env,
+            check=True,
+        )
+        with typed_output.with_suffix(".exdbg.json").open(encoding="utf-8") as stream:
+            typed_debug = json.load(stream)
+        assert {
+            item["name"]: (item["elements"], item["bytes"])
+            for item in typed_debug["known_heap_allocations"]
+        } == {"W": (5, 10), "F%": (5, 30), "U": (5, 10), "L": (5, 20)}, typed_debug
+
         for module_image, expected_bytes in ((4, 1), (8, 1936)):
             config_source = root / f"config-{module_image}.bas"
             config_source.write_text(

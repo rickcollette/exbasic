@@ -95,8 +95,8 @@ NATIVE_ARG_CHECK:
 # A BYREF string argument must be a mutable lvalue.  Both scalar forms and
 # string-array elements already evaluate to the Pascal-string data pointer.
 REF_STR_ARG:
-        emit { TOK_VAR_LOAD, VT_STRING } E_VAR_SEARCH E_STRING_MUTABLE "$"
-        emit TOK_VAR_LOAD E_TYPED_STRING_VAR E_STRING_MUTABLE
+        emit { TOK_VAR_LOAD, VT_STRING } E_VAR_SEARCH E_STRING_MUTABLE E_STRING_POINTER "$"
+        emit TOK_VAR_LOAD E_TYPED_STRING_VAR E_STRING_MUTABLE E_STRING_POINTER
         ARRAY_STRING_ADDR emit TOK_DPEEK
 
 REF_BLOB_ARG:

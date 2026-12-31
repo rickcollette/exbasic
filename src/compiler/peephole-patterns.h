@@ -46,8 +46,13 @@ struct peep_state
     bool ioch_pending = false;
     std::map<std::string, std::string> tgt;
 
-    void on_label()
+    void on_label(const std::string &name)
     {
+        // The end of an AND or OR can be inside a PRINT: the selected color
+        // and channel are the same in both paths.
+        if(name.compare(0, 9, "expr_lbl_") == 0)
+            return;
+        // Any other label starts a statement, with the default values
         print_color = 0;
         color_pending = false;
         ioch = 0;

@@ -1115,6 +1115,15 @@ bool exb_E_BLOB_BPUT(parse &s)
     return true;
 }
 
+// The address of the string at the end of the code is used as a number or
+// passed BYREF: it can be changed through the pointer.
+bool exb_E_STRING_POINTER(parse &s)
+{
+    if(!s.code->empty() && s.code->back().is_varn())
+        s.string_pointers.insert(s.code->back().get_varname());
+    return true;
+}
+
 bool exb_E_STRING_MUTABLE(parse &s)
 {
     if(!s.code->empty() && s.code->back().is_varn())
@@ -1838,6 +1847,13 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
         if(code[i].is_label())
             labels[code[i].get_str()] = i;
 
+    // Last use of each label.  A label used after its own position is the
+    // head of a loop: the variables can have other values there.
+    std::map<std::string, size_t> last_use;
+    for(size_t i = 0; i < code.size(); i++)
+        if(code[i].is_sword())
+            last_use[code[i].get_str()] = i;
+
     std::map<std::string, int> values;
     std::map<size_t, int> constant_loads;
     std::map<size_t, bool> branch_rewrites;
@@ -1873,8 +1889,6 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
         else if(name == "TOK_NEQ") accumulator.value = a != b;
         else if(name == "TOK_LT") accumulator.value = a < b;
         else if(name == "TOK_GT") accumulator.value = a > b;
-        else if(name == "TOK_USHL" && b >= 0 && b < 16)
-            accumulator.value = wrap_word(a << b);
         else
             accumulator.known = false;
     };
@@ -1891,6 +1905,17 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
     const size_t step_limit = code.size() * 4 + 16;
     while(pc < code.size() && steps++ < step_limit)
     {
+        if(code[pc].is_label())
+        {
+            auto use = last_use.find(code[pc].get_str());
+            if(use != last_use.end() && use->second > pc)
+            {
+                values.clear();
+                accumulator.known = false;
+                for(auto &value : stack)
+                    value.known = false;
+            }
+        }
         if(!code[pc].is_tok())
         {
             pc++;
@@ -1929,7 +1954,7 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
         if(name == "TOK_NUM" || name == "TOK_BYTE")
         {
             if(operand() && (operand()->is_word() || operand()->is_byte()))
-                accumulator = {true, operand()->get_val()};
+                accumulator = {true, wrap_word(operand()->get_val())};
             else
                 accumulator.known = false;
             next = pc + 2;
@@ -1994,6 +2019,16 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
                 accumulator.known = false;
             next = pc + 2;
         }
+        else if(name == "TOK_USHL")
+        {
+            if(accumulator.known)
+                accumulator.value = wrap_word(accumulator.value * 2);
+        }
+        else if(name == "TOK_MUL6")
+        {
+            if(accumulator.known)
+                accumulator.value = wrap_word(accumulator.value * 6);
+        }
         else if(name == "TOK_NEG")
         {
             if(accumulator.known)
@@ -2012,8 +2047,7 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
         else if(name == "TOK_ADD" || name == "TOK_SUB" || name == "TOK_MUL" ||
                 name == "TOK_DIV" || name == "TOK_MOD" || name == "TOK_BIT_AND" ||
                 name == "TOK_BIT_OR" || name == "TOK_BIT_EXOR" || name == "TOK_EQ" ||
-                name == "TOK_NEQ" || name == "TOK_LT" || name == "TOK_GT" ||
-                name == "TOK_USHL")
+                name == "TOK_NEQ" || name == "TOK_LT" || name == "TOK_GT")
         {
             binary(name);
         }
@@ -2035,12 +2069,13 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
         {
             const auto &variable = operand()->get_varname();
             auto line = unsigned(operand()->linenum());
-            if(accumulator.known && accumulator.value > 0)
+            if(accumulator.known && accumulator.value)
                 for(auto &array : s.startup_arrays)
                     if(array.name == variable && array.line == line)
                     {
-                        array.elements = unsigned(accumulator.value);
-                        array.bytes = array.elements * array.element_size;
+                        // The operand is the size in bytes
+                        array.bytes = uint16_t(accumulator.value);
+                        array.elements = array.bytes / array.element_size;
                         array.known = true;
                     }
             accumulator.known = false;
@@ -2161,250 +2196,208 @@ static int pushed_string_bound(const std::vector<codew> &code, size_t op)
     return -1;
 }
 
-static int string_expr_capacity(
-    const parse &s, const std::vector<codew> &code, size_t begin, size_t end,
-    const std::map<std::string, unsigned> &inferred)
+using string_write = std::function<void(const std::string &, unsigned)>;
+
+// Follows the string values in a range of code, and returns the maximum length
+// of the string in the accumulator at the end, or -1 if it is not known.
+// Calls "written" for each string that can be stored in a variable.
+static int string_flow(const parse &s, const std::vector<codew> &code, size_t begin,
+                       size_t end, const std::map<std::string, unsigned> &capacities,
+                       const string_write &written)
 {
-    int capacity = -1;
-    int concatenated_capacity = 0;
-    bool has_string_value = false;
-    bool concatenating = false;
-    for(size_t i = begin; i < end && i < code.size(); i++)
+    auto capacity_of = [&](const std::string &key) {
+        auto bounded = s.bounded_buffers.find(key);
+        if(bounded != s.bounded_buffers.end())
+            return int(bounded->second.capacity);
+        auto known = capacities.find(key);
+        return int(known != capacities.end() ? known->second : 255u);
+    };
+    auto store = [&](const std::string &key, int size) {
+        if(written && !key.empty())
+            written(key, size < 0 ? 255u : unsigned(size));
+    };
+    int value = -1;
+    // Current length of the "+" chains
+    std::map<std::string, int> chains;
+    // Variable in SADDR, until it is written by a string copy
+    std::string target;
+    std::vector<std::string> saved_targets;
+    auto set_target = [&](const std::string &key) {
+        // Written by an unknown instruction
+        store(target, -1);
+        target = key;
+    };
+    end = std::min(end, code.size());
+    for(size_t i = begin; i < end; i++)
     {
-        if(code[i].is_tok("TOK_CSTRING") && i + 1 < end && code[i + 1].is_string())
+        if(code[i].is_label())
+            value = -1;
+        if(!code[i].is_tok())
+            continue;
+        auto tok = code[i].get_tok();
+        std::string key;
+        if(i + 1 < end && code[i + 1].is_varn())
         {
-            auto value = code[i + 1];
-            capacity = int(std::min<size_t>(255, value.get_str().size()));
-            has_string_value = true;
-            i++;
-        }
-        else if((code[i].is_tok("TOK_VAR_LOAD") || code[i].is_tok("TOK_PUSH_VAR_LOAD")) &&
-                i + 1 < end && code[i + 1].is_varn())
-        {
-            auto key = code[i + 1].get_varname();
+            key = code[i + 1].get_varname();
             auto var = s.vars.find(key);
-            if(var != s.vars.end() && VarType(var->second & 0xFF) == VT_STRING)
-            {
-                auto bounded = s.bounded_buffers.find(key);
-                auto known = inferred.find(key);
-                capacity = int(bounded != s.bounded_buffers.end()
-                                   ? bounded->second.capacity
-                                   : known != inferred.end() ? known->second : 255u);
-                has_string_value = true;
-            }
-            else
-            {
-                capacity = -1;
-                has_string_value = false;
-            }
-            i++;
+            if(var == s.vars.end() || VarType(var->second & 0xFF) != VT_STRING)
+                key.clear();
         }
-        else if(code[i].is_tok("TOK_STR_IDX"))
+        if(tok == "TOK_CSTRING" && i + 1 < end && code[i + 1].is_string())
+        {
+            auto text = code[i + 1];
+            value = int(std::min<size_t>(255, text.get_str().size()));
+        }
+        else if(tok == "TOK_VAR_LOAD" || tok == "TOK_PUSH_VAR_LOAD")
+            value = key.empty() ? -1 : capacity_of(key);
+        else if(tok == "TOK_VAR_SADDR")
+            set_target(key);
+        else if(tok == "TOK_SADDR")
+            set_target(std::string());
+        else if(tok == "TOK_PUSH_SADDR")
+        {
+            saved_targets.push_back(target);
+            target.clear();
+        }
+        else if(tok == "TOK_POP_SADDR")
+        {
+            set_target(std::string());
+            if(!saved_targets.empty())
+            {
+                target = saved_targets.back();
+                saved_targets.pop_back();
+            }
+        }
+        else if(tok == "TOK_POP" && i >= 2 && code[i - 2].is_tok("TOK_VAR_SADDR") &&
+                i + 1 < end && code[i + 1].is_tok("TOK_COPY_STR"))
+        {
+            // Start of a FUNC, copy of an argument: the length is known from
+            // the calls
+            target.clear();
+        }
+        else if(tok == "TOK_COPY_STR")
+        {
+            store(target, value);
+            target.clear();
+        }
+        else if(tok == "TOK_CAT_STR")
+        {
+            if(!target.empty())
+                store(target, value < 0 ? -1 : std::min(255, capacity_of(target) + value));
+            target.clear();
+        }
+        else if(tok == "TOK_TSTR_SET" || tok == "TOK_TSTR_ADD")
+        {
+            if(tok == "TOK_TSTR_ADD" && value >= 0)
+                value = chains.count(key) && chains[key] >= 0
+                            ? std::min(255, chains[key] + value)
+                            : -1;
+            chains[key] = value;
+            store(key, value);
+        }
+        else if(tok == "TOK_STR_IDX")
         {
             auto bound = pushed_string_bound(code, i);
-            if(bound >= 0)
-            {
-                capacity = std::min(bound, 255);
-                has_string_value = true;
-            }
-            else
-            {
-                capacity = -1;
-                has_string_value = true;
-            }
+            value = bound >= 0 ? std::min(bound, 255) : -1;
         }
-        else if(code[i].is_tok("TOK_STRF"))
+        else if(tok == "TOK_STRF" && i + 1 < end && code[i + 1].is_byte())
         {
-            if(i + 1 < end && code[i + 1].is_byte())
-            {
-                auto function = code[i + 1].get_val();
-                if(function == 0 || function == 1 || function == 2)
-                {
-                    auto bound = pushed_string_bound(code, i);
-                    if(bound >= 0)
-                        capacity = std::min(bound, 255);
-                    else
-                        capacity = -1;
-                    has_string_value = true;
-                }
-                else if(function >= 3 && function <= 6)
-                {
-                    // Case conversion and trimming cannot enlarge a string.
-                }
-                else
-                {
-                    capacity = -1;
-                    has_string_value = true;
-                }
-            }
-            i++;
+            // LEFT$, RIGHT$ and MID$ return at most the given characters.
+            // Case conversion and trimming can't enlarge a string.
+            auto function = code[i + 1].get_val();
+            auto bound = function <= 2 ? pushed_string_bound(code, i) : -1;
+            if(function <= 2)
+                value = bound >= 0 ? std::min(bound, 255) : -1;
+            else if(function > 6)
+                value = -1;
         }
-        else if(code[i].is_tok("TOK_TSTR_SET"))
+        else if(tok == "TOK_CHR")
+            value = 1;
+        else if(tok == "TOK_INT_STR" || tok == "TOK_UINT_STR")
+            value = 6;
+        else if(tok == "TOK_TEXT_TO_STRING")
         {
-            if(!has_string_value || capacity < 0)
-                return -1;
-            concatenated_capacity = capacity;
-            concatenating = true;
-            capacity = -1;
-            has_string_value = false;
-            i++;
+            // Uses the assigned variable as the buffer
+            store(target, -1);
+            value = -1;
         }
-        else if(code[i].is_tok("TOK_TSTR_ADD"))
+        else if(tok != "TOK_PUSH")
         {
-            if(!concatenating || !has_string_value || capacity < 0)
-                return -1;
-            concatenated_capacity =
-                std::min(255, concatenated_capacity + capacity);
-            capacity = -1;
-            has_string_value = false;
-            i++;
-        }
-        else if(code[i].is_tok("TOK_CALL") || code[i].is_tok("TOK_USR_CALL") ||
-                code[i].is_tok("TOK_TEXT_TO_STRING") || code[i].is_tok("TOK_UINT_STR") ||
-                code[i].is_tok("TOK_INT_STR") || code[i].is_tok("TOK_FP_STR"))
-        {
-            capacity = -1;
-            has_string_value = true;
+            // Any other use of a string variable can change it
+            store(key, -1);
+            value = -1;
         }
     }
-    if(concatenating)
-        return has_string_value && capacity >= 0
-                   ? std::min(255, concatenated_capacity + capacity)
-                   : has_string_value ? -1 : concatenated_capacity;
-    return has_string_value ? capacity : -1;
+    set_target(std::string());
+    for(const auto &key : saved_targets)
+        store(key, -1);
+    return value;
 }
 
+static int string_expr_capacity(
+    const parse &s, const std::vector<codew> &code, size_t begin, size_t end,
+    const std::map<std::string, unsigned> &capacities)
+{
+    return string_flow(s, code, begin, end, capacities, string_write());
+}
+
+// Finds the maximum length of the private strings of each FUNC, to reserve
+// only the memory needed.  The code is analyzed until the lengths don't
+// change: a string can depend on others assigned later, or on itself.
 static void infer_string_storage(parse &s, bool module_mode)
 {
-    std::map<std::string, unsigned> inferred;
-    std::set<std::string> invalid;
-    std::set<std::string> owned_locals;
-    std::set<std::string> value_parameters;
+    std::map<std::string, unsigned> capacities;
+    std::set<std::string> owned;
     for(const auto &routine : s.funcs)
     {
-        for(const auto &key : routine.second.locals)
-            if(var_type(s, key) == VT_STRING && !routine.second.reference_locals.count(key))
-                owned_locals.insert(key);
-        for(const auto &param : routine.second.params)
-            if(param.type == VT_STRING && param.mode == parse::PM_VALUE)
-                value_parameters.insert(exb_local_key(routine.first, vkey(param)));
+        const auto &f = routine.second;
+        for(const auto &key : f.locals)
+            if(var_type(s, key) == VT_STRING && !f.reference_locals.count(key) &&
+               !s.bounded_buffers.count(key))
+            {
+                owned.insert(key);
+                capacities[key] = 0;
+            }
+        // The arguments are stored by the calls
+        for(size_t i = 0; i < f.params.size(); i++)
+            if(f.params[i].type == VT_STRING && f.params[i].mode != parse::PM_BYREF)
+            {
+                bool known = !module_mode && i < f.string_argument_capacities.size() &&
+                             f.string_argument_capacities[i] >= 0;
+                capacities[exb_local_key(routine.first, vkey(f.params[i]))] =
+                    known ? unsigned(f.string_argument_capacities[i]) : 255u;
+            }
     }
-    if(!module_mode)
-        for(const auto &routine : s.funcs)
-            for(size_t i = 0; i < routine.second.params.size() &&
-                              i < routine.second.string_argument_capacities.size(); i++)
-                if(routine.second.params[i].type == VT_STRING &&
-                   (routine.second.params[i].mode == parse::PM_VALUE ||
-                    routine.second.params[i].mode == parse::PM_CONST) &&
-                   routine.second.string_argument_capacities[i] >= 0)
-                    inferred[exb_local_key(routine.first, vkey(routine.second.params[i]))] =
-                        unsigned(routine.second.string_argument_capacities[i]);
+    // Strings with its address in a pointer can be changed at any place
+    for(const auto &key : s.string_pointers)
+        if(owned.count(key))
+            capacities[key] = 255;
 
-    auto invalidate = [&](const std::string &key) {
-        invalid.insert(key);
-        inferred.erase(key);
-    };
-
-    for(auto &block : s.blocks)
+    // After this number of passes, a string that still grows is built in a loop
+    const int widen_after = 4;
+    bool changed = true;
+    for(int pass = 0; changed; pass++)
     {
-        const auto &code = block.second;
-        std::map<std::string, unsigned> concat_capacity;
-        std::map<std::string, bool> concat_known;
-        std::map<std::string, size_t> concat_component_start;
-        size_t line_start = 0;
-        int previous_line = -1;
-        for(size_t i = 0; i < code.size(); i++)
+        changed = false;
+        for(const auto &block : s.blocks)
         {
-            int line = code[i].linenum();
-            if(line != previous_line)
-            {
-                previous_line = line;
-                line_start = i;
-            }
-            if(!code[i].is_tok() || i + 1 >= code.size() || !code[i + 1].is_varn())
-                continue;
-            auto key = code[i + 1].get_varname();
-            if(code[i].is_tok("TOK_TSTR_SET"))
-            {
-                auto source = string_expr_capacity(s, code, line_start, i, inferred);
-                concat_known[key] = source >= 0;
-                concat_capacity[key] = source >= 0 ? unsigned(std::min(source, 255)) : 0;
-                concat_component_start[key] = i + 2;
-                if(source < 0 && owned_locals.count(key))
-                    invalidate(key);
-                i++;
-            }
-            else if(code[i].is_tok("TOK_TSTR_ADD"))
-            {
-                auto source = string_expr_capacity(
-                    s, code, concat_component_start.count(key)
-                                 ? concat_component_start[key] : line_start,
-                    i, inferred);
-                if(source < 0 || !concat_known[key])
-                {
-                    concat_known[key] = false;
-                    if(owned_locals.count(key))
-                        invalidate(key);
-                }
-                else
-                    concat_capacity[key] =
-                        std::min(255u, concat_capacity[key] + unsigned(source));
-                concat_component_start[key] = i + 2;
-                if(concat_known[key] && owned_locals.count(key) && !invalid.count(key))
-                    inferred[key] = concat_capacity[key];
-                i++;
-            }
-            else if(code[i].is_tok("TOK_VAR_SADDR") && owned_locals.count(key))
-            {
-                size_t copy = i + 2;
-                while(copy < code.size() && code[copy].linenum() == line &&
-                      !code[copy].is_tok("TOK_COPY_STR") &&
-                      !code[copy].is_tok("TOK_CAT_STR") &&
-                      !code[copy].is_tok("TOK_VAR_SADDR"))
-                    copy++;
-                if(copy < code.size() && code[copy].linenum() == line &&
-                   (code[copy].is_tok("TOK_COPY_STR") || code[copy].is_tok("TOK_CAT_STR")))
-                {
-                    bool parameter_pop = false;
-                    if(value_parameters.count(key))
-                        for(size_t token = i + 2; token < copy; token++)
-                            parameter_pop = parameter_pop || code[token].is_tok("TOK_POP");
-                    if(parameter_pop)
-                    {
-                        i++;
-                        continue;
-                    }
-                    auto source = string_expr_capacity(s, code, i + 2, copy, inferred);
-                    if(source >= 0)
-                    {
-                        auto old = inferred.find(key);
-                        unsigned value = unsigned(source);
-                        if(code[copy].is_tok("TOK_CAT_STR"))
-                        {
-                            if(old == inferred.end())
-                                source = -1;
-                            else
-                                value = std::min(255u, old->second + value);
-                        }
-                        if(source >= 0)
-                            inferred[key] = std::max(inferred[key], value);
-                        else
-                            invalidate(key);
-                    }
-                    else
-                        invalidate(key);
-                }
-                i++;
-            }
+            const auto &code = block.second;
+            string_flow(s, code, 0, code.size(), capacities,
+                        [&](const std::string &key, unsigned size) {
+                            if(!owned.count(key))
+                                return;
+                            auto &capacity = capacities[key];
+                            if(size <= capacity)
+                                return;
+                            capacity = pass < widen_after ? size : 255u;
+                            changed = true;
+                        });
         }
     }
 
-    for(const auto &key : owned_locals)
-    {
-        auto found = inferred.find(key);
-        if(found != inferred.end() && found->second < 255 && !invalid.count(key))
-            s.bounded_buffers[key] = {VT_STRING, found->second};
-    }
+    for(const auto &key : owned)
+        if(capacities[key] < 255)
+            s.bounded_buffers[key] = {VT_STRING, capacities[key]};
 }
 
 std::string exb_finalize(parse &s, std::vector<codew> &code,

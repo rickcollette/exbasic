@@ -1,0 +1,12 @@
+DIM W(5), B(5) BYTE
+X=PEEK(20)*0+1 : Y=X
+W(3) = (X AND Y) + F(2)
+B(2) = (X=2 OR Y=1) + F(3)
+PRINT W(3);",";B(2)
+W(F(-3)) = F(1) + (X=1 OR F(7)=9)
+PRINT W(2)
+POKE 1536+F(0), (X AND Y)*F(4)
+PRINT PEEK(1541)
+FUNC F(N)
+  RETURN N+5
+ENDFUNC

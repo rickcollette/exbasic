@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Random programs, to check the optimizer and the machine code.
+
+Each program is compiled with several options and its output is compared with
+a model of the program in Python or, for the integer expressions, with the
+output of the unoptimized bytecode.  The seeds are fixed, so a failure can be
+repeated:
+
+    python testsuite/fuzz-tests.py build/compiler build/bin/exbprof
+    python testsuite/fuzz-tests.py --kind flow --first 100 --count 200 ...
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+
+MODES = {
+    "bytecode": ["-no-native"],
+    "basic": ["-no-native", "-no-ext"],
+    "hot": ["-native:hot"],
+    "all": ["-native:all"],
+    "default": [],
+}
+REFERENCE = ["-n", "-no-native"]
+
+
+def wrap(value):
+    value &= 0xFFFF
+    return value - 0x10000 if value > 0x7FFF else value
+
+
+def wrap_long(value):
+    value &= 0xFFFFFFFF
+    return value - (1 << 32) if value >> 31 else value
+
+
+def divide(a, b):
+    quotient = abs(a) // abs(b)
+    return -quotient if (a < 0) != (b < 0) else quotient
+
+
+# ---- Integer expressions, compared with the unoptimized program ----
+
+VARS = ["A", "B", "C", "D"]
+
+
+def int_expr(r, depth, calls=True):
+    c = r.random()
+    if depth <= 0 or c < .3:
+        return r.choice(VARS + [
+            str(r.choice([0, 1, 2, 3, 7, 8, 10, 16, 40, 100, 255, 256, 257, 1000, 32767])),
+            "-1", "-3", "W(%d)" % r.randint(0, 3), "Y(%d)" % r.randint(0, 3)])
+    if c < .7:
+        return "(%s %s %s)" % (int_expr(r, depth - 1),
+                               r.choice(["+", "-", "*", "&", "!", "EXOR"]),
+                               int_expr(r, depth - 1))
+    if c < .78:
+        return "(%s %s %s)" % (int_expr(r, depth - 1), r.choice(["/", "MOD"]),
+                               r.choice(["2", "3", "4", "7", "10", "16", "256", "-3"]))
+    if c < .9:
+        return "(%s)" % condition(r, depth - 1)
+    if c < .95:
+        return "ABS(%s)" % int_expr(r, depth - 1)
+    return "F(%s)" % int_expr(r, depth - 1) if calls else r.choice(VARS)
+
+
+def condition(r, depth):
+    c = r.random()
+    if depth > 0 and c < .35:
+        return "(%s) %s (%s)" % (condition(r, depth - 1), r.choice(["AND", "OR"]),
+                                 condition(r, depth - 1))
+    if depth > 0 and c < .42:
+        return "NOT (%s)" % condition(r, depth - 1)
+    return "%s %s %s" % (int_expr(r, depth), r.choice(["<", ">", "<=", ">=", "=", "<>"]),
+                         int_expr(r, depth))
+
+
+def int_program(r):
+    out = ["DIM W(3)", "DIM Y(3) BYTE"]
+    for v in VARS:
+        # Known and unknown initial values
+        out.append("%s=%s%d" % (v, r.choice(["", "PEEK(20)*0+"]),
+                                r.choice([0, 1, -1, 5, 300, -300, 32767, 1234])))
+    for i in range(4):
+        out += ["W(%d)=%d" % (i, r.randint(-500, 500)), "Y(%d)=%d" % (i, r.randint(0, 255))]
+
+    def statement(depth):
+        c = r.random()
+        if c < .35:
+            out.append("%s=%s" % (r.choice(VARS), int_expr(r, 2)))
+        elif c < .5:
+            out.append("W(%s & 3)=%s" % (int_expr(r, 1), int_expr(r, 2)))
+        elif c < .6:
+            out.append("Y(%s & 3)=%s" % (int_expr(r, 1), int_expr(r, 2)))
+        elif c < .7:
+            out.append("PRINT %s" % int_expr(r, 2))
+        elif c < .85 and depth:
+            out.append("IF %s" % condition(r, 1))
+            statement(depth - 1)
+            if r.random() < .5:
+                out.append("ELSE")
+                statement(depth - 1)
+            out.append("ENDIF")
+        elif depth:
+            out.append("FOR I%d=%d TO %d STEP %d" % ((depth,) + r.choice(
+                [(1, 3, 1), (3, 0, -1), (0, 10, 4), (5, 1, 1), (32766, 32767, 1)])))
+            statement(depth - 1)
+            statement(depth - 1)
+            out.append("NEXT")
+        else:
+            out.append(r.choice(["INC ", "DEC "]) + r.choice(VARS))
+
+    for _ in range(9):
+        statement(2)
+    out += ["PRINT %s" % v for v in VARS]
+    out.append('PRINT ' + ';",";'.join("%s(%d)" % (a, i) for a in "WY" for i in range(4)))
+    out += ["FUNC F(N)", " LOCAL Q", " Q=N+1", " RETURN Q EXOR N", "ENDFUNC"]
+    return out, None
+
+
+# ---- LONG and UWORD arithmetic ----
+
+def compare(a, op, b):
+    return str(int({"<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b,
+                    "=": a == b, "<>": a != b}[op]))
+
+
+def long_program(r):
+    src = ["DIM A AS LONG", "DIM B AS LONG", "DIM C AS LONG", "DIM U AS UWORD", "DIM V AS UWORD"]
+    out = []
+    compares = ["<", ">", "<=", ">=", "=", "<>"]
+
+    def pick():
+        return r.choice([0, 1, -1, 2, 7, -7, 10, 255, 256, 65535, 65536, -65536, 2147483647,
+                         -2147483647, r.randint(-2**31 + 1, 2**31 - 1),
+                         r.randint(-99999, 99999)])
+
+    def pick_word():
+        return r.choice([0, 1, 2, 3, 10, 255, 256, 32767, 32768, 40000, 65535,
+                         r.randint(0, 65535)])
+
+    for _ in range(14):
+        a, b = pick(), pick()
+        src += ["A=%dL" % a, "B=%dL" % b]
+        op = r.choice("+ - * / MOD & ! EXOR".split())
+        if op in ("/", "MOD") and b == 0:
+            op = "+"
+        value = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b,
+                 "/": lambda: divide(a, b), "MOD": lambda: a - b * divide(a, b),
+                 "&": lambda: a & b, "!": lambda: a | b, "EXOR": lambda: a ^ b}[op]()
+        src += ["C=A %s B" % op, "PRINT C"]
+        out.append(str(wrap_long(value)))
+        op = r.choice(compares)
+        src.append("PRINT A %s B" % op)
+        out.append(compare(a, op, b))
+        a, b = pick_word(), pick_word()
+        src += ["U=%dU" % a, "V=%dU" % b]
+        op = r.choice(["+", "-", "*", "/", "MOD"])
+        if op in ("/", "MOD") and b == 0:
+            op = "+"
+        value = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b,
+                 "/": lambda: a // b, "MOD": lambda: a % b}[op]() & 0xFFFF
+        src += ["U=U %s V" % op, "PRINT U"]
+        out.append(str(value))
+        op = r.choice(compares)
+        src.append("PRINT U %s V" % op)
+        out.append(compare(value, op, b))
+    return src, out
+
+
+# ---- String functions ----
+
+def string_program(r):
+    src = []
+    out = []
+
+    def text():
+        return "".join(r.choice("abXY z") for _ in range(r.randint(0, r.choice([3, 12, 60]))))
+
+    for _ in range(12):
+        s, t = text(), text()
+        n, m = r.choice([-1, 0, 1, 2, 5, 40, 255, 300]), r.choice(
+            [-1, 0, 1, 2, 5, 13, 61, 255, 256, 300])
+        src += ['A$="%s"' % s, 'B$="%s"' % t]
+        first, count = max(m, 1), max(n, 0)
+        f = r.randint(0, 9)
+        if f == 0:
+            src.append("C$=LEFT$(A$,%d)" % n)
+            value = s[:count]
+        elif f == 1:
+            src.append("C$=RIGHT$(A$,%d)" % n)
+            value = s[max(0, len(s) - count):]
+        elif f == 2:
+            src.append("C$=MID$(A$,%d,%d)" % (m, n))
+            value = s[first - 1:first - 1 + count]
+        elif f == 3:
+            src.append("C$=UCASE$(A$)+LCASE$(B$)")
+            value = s.upper() + t.lower()
+        elif f == 4:
+            src.append('C$=LTRIM$(A$)+"|"+RTRIM$(B$)')
+            value = s.lstrip(" ") + "|" + t.rstrip(" ")
+        elif f == 5:
+            src.append('C$=STR$(INSTR(A$,"%s",%d))' % (t[:2], first))
+            i = s.find(t[:2], first - 1)
+            value = str(i + 1 if i >= 0 and first <= 255 else 0)
+        elif f == 6:
+            src += ["C$=A$", "MID$(C$,%d,%d)=B$" % (m, n)]
+            chars = list(s)
+            for i in range(min(count, len(t))):
+                if first - 1 + i < len(chars):
+                    chars[first - 1 + i] = t[i]
+            value = "".join(chars)
+        elif f == 7:
+            src += ["C$=A$", "C$=B$+C$+A$"]
+            value = t + s + s
+        elif f == 8:
+            src += ["C$=A$", "C$=+B$", "C$=C$+C$"]
+            value = (s + t) * 2
+        else:
+            src.append("C$=STR$((A$<B$)*4+(A$=B$)*2+(A$>=B$))")
+            value = str((s < t) * 4 + (s == t) * 2 + (s >= t))
+        src += ['PRINT "[";C$;"]"']
+        out.append("[" + value + "]")
+    return src, out
+
+
+# ---- Loops and conditions ----
+
+class Leave(Exception):
+    pass
+
+
+class Exit(Exception):
+    pass
+
+
+def flow_program(r):
+    out = []
+    loops = [0]
+
+    def block(depth, in_func, in_loop):
+        lines, actions = [], []
+        for _ in range(r.randint(1, 3)):
+            text, action = statement(depth, in_func, in_loop)
+            lines += text
+            actions.append(action)
+
+        def run(env):
+            for action in actions:
+                action(env)
+        return lines, run
+
+    def statement(depth, in_func, in_loop):
+        c = r.random()
+        v = r.choice("ABC")
+        if depth == 0 or c < .3:
+            k, q = r.randint(1, 9), r.choice("ABC")
+
+            def assign(env):
+                env[v] = wrap(env[v] + env[q] * 2 + k)
+            return ["%s=%s+%s*2+%d" % (v, v, q, k)], assign
+        if c < .4:
+            return ["PRINT %s" % v], lambda env: out.append(str(env[v]))
+        if c < .55:
+            k = r.randint(-50, 50)
+            a, run_a = block(depth - 1, in_func, in_loop)
+            b, run_b = block(depth - 1, in_func, in_loop)
+            return (["IF %s>%d" % (v, k)] + a + ["ELSE"] + b + ["ENDIF"],
+                    lambda env: (run_a if env[v] > k else run_b)(env))
+        if c < .6 and in_loop:
+            k = r.randint(-20, 20)
+
+            def leave_loop(env):
+                if env[v] > k:
+                    raise Exit
+            return ["IF %s>%d THEN EXIT" % (v, k)], leave_loop
+        if c < .65 and in_func:
+            k = r.randint(-20, 20)
+
+            def leave_func(env):
+                if env[v] > k:
+                    env["result"] = env[v]
+                    raise Leave
+            return ["IF %s>%d THEN RETURN %s" % (v, k, v)], leave_func
+        loops[0] += 1
+        i = "K%d" % loops[0]
+        limit = r.randint(1, 4)
+        body, run_body = block(depth - 1, in_func, True)
+        kind = r.randint(0, 4)
+        # The initial value can be known by the optimizer
+        init = "%s=%s" % (i, r.choice(["0", "PEEK(20)*0"]))
+        inc = "%s=%s+1" % (i, i)
+
+        def loop(env):
+            count = 0
+            try:
+                while kind in (1, 3) or count < limit:
+                    count += 1
+                    run_body(env)
+                    if kind in (1, 3) and count >= limit:
+                        break
+            except Exit:
+                pass
+        head, tail = [
+            ([init, "WHILE %s<%d" % (i, limit), inc], ["WEND"]),
+            ([init, "REPEAT", inc], ["UNTIL %s>=%d" % (i, limit)]),
+            ([init, "DO WHILE %s<%d" % (i, limit), inc], ["LOOP"]),
+            ([init, "DO", inc], ["LOOP UNTIL %s>=%d" % (i, limit)]),
+            (["FOR %s=1 TO %d" % (i, limit)], ["NEXT"])][kind]
+        return head + body + tail, loop
+
+    a, run_a = block(3, False, False)
+    f, run_f = block(3, True, False)
+    b, run_b = block(3, False, False)
+    x, y = r.randint(-9, 9), r.randint(-9, 9)
+    env = dict(A=3, B=-4, C=1)
+    # The optimizer follows the program only up to the first unknown value, so
+    # start with a loop.
+    count = r.randint(1, 5)
+    src = r.choice([["K0=0", "WHILE K0<%d" % count, "K0=K0+1", "WEND"],
+                    ["K0=0", "REPEAT", "K0=K0+1", "UNTIL K0=%d" % count],
+                    ["K0=0", "DO", "K0=K0+1", "IF K0>=%d THEN EXIT" % count, "LOOP"]])
+    src.append("PRINT K0")
+    out.append(str(count))
+    src += ["%s=%s%d" % (v, r.choice(["", "PEEK(20)*0+"]), env[v]) for v in "ABC"] + a
+    src += ["FOR Z=1 TO 3", "A=F(Z)+%d" % x, "PRINT A", "NEXT"] + b
+    src += ['PRINT A;",";B;",";C', "FUNC F(Z)"] + f + ["RETURN %d" % y, "ENDFUNC"]
+    run_a(env)
+    for _ in range(3):
+        env["result"] = y
+        try:
+            run_f(env)
+        except Leave:
+            pass
+        env["A"] = wrap(env["result"] + x)
+        out.append(str(env["A"]))
+    run_b(env)
+    out.append("%d,%d,%d" % (env["A"], env["B"], env["C"]))
+    return src, out
+
+
+# ---- Private strings of a FUNC: its memory is calculated by the compiler ----
+
+def frame_program(r):
+    names = ["A$", "B$", "C$"]
+    out = []
+
+    def constant():
+        return "".join(r.choice("abcXYZ 01") for _ in range(r.randint(0, 9)))
+
+    def term():
+        c = r.random()
+        if c < .4:
+            k = constant()
+            return '"%s"' % k, lambda env: k
+        if c < .75:
+            v = r.choice(names + ["P$"])
+            return v, lambda env: env[v]
+        if c < .85:
+            v, n = r.choice(names + ["P$"]), r.randint(0, 20)
+            return "LEFT$(%s,%d)" % (v, n), lambda env: env[v][:n]
+        if c < .95:
+            n = r.randint(-32768, 32767)
+            return "STR$(%d)" % n, lambda env: str(n)
+        v = r.choice(names)
+        return "G$(%s)" % v, lambda env: "(" + env[v] + ")"
+
+    def expr():
+        terms = [term() for _ in range(r.randint(1, 3))]
+        return ("+".join(t[0] for t in terms),
+                lambda env: "".join([t[1](env)[:255] for t in terms])[:255])
+
+    def statement(depth):
+        c = r.random()
+        v = r.choice(names)
+        if c < .5 or depth == 0:
+            text, value = expr()
+
+            def assign(env):
+                env[v] = value(env)
+            return ["%s=%s" % (v, text)], assign
+        if c < .6:
+            text, value = expr()
+
+            def append(env):
+                env[v] = (env[v] + value(env))[:255]
+            return ["%s=+%s" % (v, text)], append
+        if c < .7:
+            return ["Change(%s)" % v], lambda env: env.__setitem__(v, "changed by reference")
+        if c < .8:
+            return ["PRINT %s" % v], lambda env: out.append(env[v])
+        body = [statement(depth - 1) for _ in range(r.randint(1, 3))]
+        count = r.randint(2, 4)
+
+        def loop(env):
+            for _ in range(count):
+                for item in body:
+                    item[1](env)
+        return (["FOR I%d=1 TO %d" % (depth, count)] + [x for b in body for x in b[0]] +
+                ["NEXT"], loop)
+
+    body = [statement(2) for _ in range(6)]
+    argument = constant()
+    src = ['Test("%s")' % argument, "FUNC Test(P$)", "LOCAL A$, G1, B$, G2, C$, G3",
+           "G1=11:G2=22:G3=33"]
+    src += [x for b in body for x in b[0]]
+    src += ["PRINT A$", "PRINT B$", "PRINT C$", 'PRINT G1;G2;G3', "ENDFUNC",
+            "FUNC G$(X$)", 'RETURN "("+X$+")"', "ENDFUNC",
+            "FUNC Change(BYREF X$)", 'X$="changed by reference"', "ENDFUNC"]
+    env = {"A$": "", "B$": "", "C$": "", "P$": argument}
+    for item in body:
+        item[1](env)
+    out += [env[v] for v in names] + ["112233"]
+    return src, out
+
+
+KINDS = {"int": int_program, "long": long_program, "string": string_program,
+         "flow": flow_program, "frame": frame_program}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("compiler", type=Path, help="folder with the complete compiler")
+    parser.add_argument("profiler", type=Path, help="path of exbprof")
+    parser.add_argument("--kind", choices=sorted(KINDS), action="append")
+    parser.add_argument("--mode", choices=sorted(MODES), action="append")
+    parser.add_argument("--first", type=int, default=0, help="first seed")
+    parser.add_argument("--count", type=int, default=10, help="programs of each kind")
+    parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
+    args = parser.parse_args()
+    compiler = args.compiler.resolve() / ("exbasic.exe" if os.name == "nt" else "exbasic")
+    profiler = args.profiler.resolve()
+
+    def execute(base, name, options):
+        program = base.with_name(base.name + "-" + name + ".bas")
+        program.write_bytes(base.read_bytes())
+        xex = program.with_suffix(".xex")
+        result = subprocess.run([str(compiler), *options, "-g", "-o", str(xex), str(program)],
+                                capture_output=True, text=True, errors="replace", check=False)
+        if result.returncode:
+            return "compile error: " + (result.stdout + result.stderr)[-300:]
+        result = subprocess.run([str(profiler), "-c", "12000000", str(xex),
+                                 str(xex.with_suffix(".lbl"))],
+                                capture_output=True, text=True, errors="replace", check=False)
+        return result.stdout.split(str(xex) + ":")[0].rstrip("\n")
+
+    def check(job):
+        kind, seed, folder = job
+        source, expected = KINDS[kind](random.Random("%s-%d" % (kind, seed)))
+        base = folder / ("%s%d" % (kind, seed))
+        base.write_text("\n".join(source) + "\n", encoding="ascii")
+        if expected is None:
+            wanted = execute(base, "reference", REFERENCE)
+        else:
+            wanted = "\n".join(expected).rstrip("\n")
+        if wanted.startswith("compile error"):
+            return kind, seed, "reference", wanted, source
+        for name in args.mode or MODES:
+            got = execute(base, name, MODES[name])
+            if got != wanted:
+                lines = zip(got.split("\n") + [None], wanted.split("\n") + [None])
+                detail = next(("line %d: got %r, expected %r" % (i + 1, a, b)
+                               for i, (a, b) in enumerate(lines) if a != b), got[:300])
+                return kind, seed, name, detail, source
+        return None
+
+    failures = 0
+    with tempfile.TemporaryDirectory(prefix="exbasic-fuzz-") as temporary:
+        jobs = [(kind, seed, Path(temporary)) for kind in args.kind or KINDS
+                for seed in range(args.first, args.first + args.count)]
+        with ThreadPoolExecutor(args.jobs) as pool:
+            for failure in pool.map(check, jobs):
+                if failure is None:
+                    continue
+                kind, seed, mode, detail, source = failure
+                failures += 1
+                print("FAILED %s seed %d, %s: %s" % (kind, seed, mode, detail))
+                if failures == 1:
+                    print("\n".join("    " + line for line in source))
+    print("Random programs: %d checked, %d failed." % (len(jobs), failures))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

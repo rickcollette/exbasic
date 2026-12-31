@@ -308,7 +308,7 @@ static std::vector<peep_rule> make_peephole_rules()
         {"TOK_NUM %w:x TOK_GT TOK_L_NOT",
             [](const peep_match &m, peep_builder &b) {
                 int x = m.word("x");
-                if(x == 32637)
+                if(x == 32767)
                     b.write("TOK_NUM %w TOK_BIT_OR TOK_COMP_0", 1);
                 else
                     b.write("TOK_NUM %w TOK_LT", (x + 1) & 0xFFFF);
@@ -523,7 +523,9 @@ static std::vector<peep_rule> make_iochn_rules()
     return {
         {"TOK_CALL",
             [](const peep_match &m, peep_builder &b) {
-                m.state.ioch = 0;
+                // The FUNC selects the default channel if it prints
+                if(m.state.ioch)
+                    m.state.ioch = -1;
                 m.state.ioch_pending = false;
                 b.keep();
             }},
@@ -629,7 +631,7 @@ class peephole
         for(size_t i = 0; i < code.size(); i++)
         {
             if(code[i].is_label())
-                state.on_label();
+                state.on_label(code[i].get_str());
             if(!code[i].is_tok())
                 continue;
             apply_rules_at(i, table, state);
@@ -655,11 +657,8 @@ class peephole
         bool live = false;
         for(size_t i = 0; i < code.size(); i++)
         {
-            if(code[i].is_label())
-            {
-                live = false;
-                continue;
-            }
+            // The end of an AND or OR is a label inside an expression, with the
+            // address of the assignment still in use.
             if(!code[i].is_tok())
                 continue;
             auto tok = code[i].get_tok();

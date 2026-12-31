@@ -371,7 +371,7 @@ static bool SMB_E_NO_CMP(parse &s)
 // side gives the result.
 static bool sc_start(parse &s, const char *tok)
 {
-    auto l = s.new_label();
+    auto l = s.new_expr_label();
     s.emit_tok(tok);
     s.emit_word(l);
     s.sc_labels.emplace_back(l, s.code->size());
@@ -1256,6 +1256,7 @@ static std::map<std::string, bool (*)(parse &s)> actions = {
     {"E_BOUNDED_ASSIGN_BEGIN", exb_E_BOUNDED_ASSIGN_BEGIN},
     {"E_BOUNDED_ASSIGN_END", exb_E_BOUNDED_ASSIGN_END},
     {"E_STRING_MUTABLE", exb_E_STRING_MUTABLE},
+    {"E_STRING_POINTER", exb_E_STRING_POINTER},
     {"E_MULTI_TARGETS", exb_E_MULTI_TARGETS},
     {"E_LOOP_EXIT", exb_E_LOOP_EXIT},
     {"E_EMPTY_STRING", exb_E_EMPTY_STRING},

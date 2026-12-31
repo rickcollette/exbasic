@@ -1,0 +1,10 @@
+Name: Loops with a counter that starts from a constant
+Test: run
+Output:
+xxx3
+1234
+0
+4,15
+1
+GREATER
+EQUAL

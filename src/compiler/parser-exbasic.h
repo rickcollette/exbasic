@@ -127,3 +127,4 @@ bool exb_E_BLOB_BPUT(parse &s);
 bool exb_E_BOUNDED_ASSIGN_BEGIN(parse &s);
 bool exb_E_BOUNDED_ASSIGN_END(parse &s);
 bool exb_E_STRING_MUTABLE(parse &s);
+bool exb_E_STRING_POINTER(parse &s);

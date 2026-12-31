@@ -1,0 +1,6 @@
+Name: Array store with AND or OR and a FUNC call
+Test: run
+Output:
+8,9
+7
+9

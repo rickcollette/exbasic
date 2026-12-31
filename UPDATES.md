@@ -4,6 +4,150 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 
 **Target constraints used for ranking:** 6502 at 1.79 MHz, about 29,800 cycles per NTSC frame before ANTIC DMA, 64 KB address space with roughly 39 KB free at `$2000`-`$BC1F`, 8 KB cartridges.
 
+<!-- progress -->
+## Progress
+
+Work on branch `updates-implementation`. 11 DONE, 124 TODO.
+
+| ID | State | Commit | Evidence |
+|---|---|---|---|
+| BUG-01 | DONE |  | fix-loop-const.bas; fuzz-tests.py flow programs fail on the old compiler and pass now |
+| BUG-02 | DONE |  | Fixpoint inference, not the stopgap. fix-frame-strings.bas; frame-tests.py keeps the inferred capacities |
+| BUG-03 | TODO |  |  |
+| BUG-04 | TODO |  |  |
+| BUG-05 | DONE |  | fix-less-equal-max.bas |
+| BUG-06 | DONE |  | fix-saddr-bool.bas |
+| BUG-07 | DONE |  | fix-print-channel.bas; samples keep their size |
+| BUG-08 | TODO |  |  |
+| BUG-09 | TODO |  |  |
+| BUG-10 | TODO |  |  |
+| BUG-11 | TODO |  |  |
+| BUG-12 | TODO |  |  |
+| BUG-13 | TODO |  |  |
+| BUG-14 | TODO |  |  |
+| BUG-15 | TODO |  |  |
+| BUG-16 | TODO |  |  |
+| BUG-17 | TODO |  |  |
+| BUG-18 | TODO |  |  |
+| BUG-19 | TODO |  |  |
+| BUG-20 | TODO |  |  |
+| BUG-21 | TODO |  |  |
+| BUG-22 | TODO |  |  |
+| BUG-23 | TODO |  |  |
+| BUG-24 | TODO |  |  |
+| BUG-25 | TODO |  |  |
+| BUG-26 | TODO |  |  |
+| BUG-27 | TODO |  |  |
+| BUG-28 | TODO |  |  |
+| BUG-29 | TODO |  |  |
+| BUG-30 | TODO |  |  |
+| BUG-31 | TODO |  |  |
+| BUG-32 | TODO |  |  |
+| BUG-33 | TODO |  |  |
+| BUG-34 | TODO |  |  |
+| BUG-35 | TODO |  |  |
+| BUG-36 | TODO |  |  |
+| BUG-37 | TODO |  |  |
+| BUG-38 | TODO |  |  |
+| BUG-39 | TODO |  |  |
+| BUG-40 | TODO |  |  |
+| BUG-41 | TODO |  |  |
+| BUG-42 | TODO |  |  |
+| BUG-43 | TODO |  |  |
+| BUG-44 | TODO |  |  |
+| BUG-45 | TODO |  |  |
+| BUG-46 | TODO |  |  |
+| BUG-47 | TODO |  |  |
+| BUG-48 | TODO |  |  |
+| BUG-49 | TODO |  |  |
+| BUG-50 | TODO |  |  |
+| BUG-51 | TODO |  |  |
+| BUG-52 | TODO |  |  |
+| BUG-53 | TODO |  |  |
+| BUG-54 | TODO |  |  |
+| BUG-55 | TODO |  |  |
+| BUG-56 | TODO |  |  |
+| BUG-57 | TODO |  |  |
+| BUG-58 | TODO |  |  |
+| BUG-59 | TODO |  |  |
+| BUG-60 | TODO |  |  |
+| BUG-61 | TODO |  |  |
+| BUG-62 | DONE |  | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
+| BUG-63 | TODO |  |  |
+| BUG-64 | TODO |  |  |
+| BUG-65 | TODO |  |  |
+| BUG-66 | TODO |  |  |
+| INC-01 | TODO |  |  |
+| INC-02 | TODO |  |  |
+| INC-03 | TODO |  |  |
+| INC-04 | TODO |  |  |
+| INC-05 | TODO |  |  |
+| INC-06 | DONE |  | frame-tests.py checks WORD, float, UWORD and LONG arrays |
+| INC-07 | TODO |  |  |
+| INC-08 | TODO |  |  |
+| INC-09 | TODO |  |  |
+| INC-10 | TODO |  |  |
+| INC-11 | TODO |  |  |
+| INC-12 | TODO |  |  |
+| INC-13 | TODO |  |  |
+| INC-14 | TODO |  |  |
+| INC-15 | TODO |  |  |
+| INC-16 | TODO |  |  |
+| INC-17 | TODO |  |  |
+| INC-18 | TODO |  |  |
+| DOC-01 | TODO |  |  |
+| DOC-02 | TODO |  |  |
+| DOC-03 | TODO |  |  |
+| DOC-04 | TODO |  |  |
+| TEST-01 | TODO |  |  |
+| TEST-02 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
+| TEST-03 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
+| TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
+| TEST-05 | TODO |  |  |
+| TEST-06 | DONE |  | testsuite/fuzz-tests.py, in make test: int, long, string, flow and frame programs in 5 modes |
+| MEM-01 | TODO |  |  |
+| MEM-02 | TODO |  |  |
+| MEM-03 | TODO |  |  |
+| MEM-04 | TODO |  |  |
+| MEM-05 | TODO |  |  |
+| MEM-06 | TODO |  |  |
+| MEM-07 | TODO |  |  |
+| MEM-08 | TODO |  |  |
+| MEM-09 | TODO |  |  |
+| MEM-10 | TODO |  |  |
+| MEM-11 | TODO |  |  |
+| MEM-12 | TODO |  |  |
+| MEM-13 | TODO |  |  |
+| MEM-14 | TODO |  |  |
+| MEM-15 | TODO |  |  |
+| MEM-16 | TODO |  |  |
+| MEM-17 | TODO |  |  |
+| CPU-01 | TODO |  |  |
+| CPU-02 | TODO |  |  |
+| CPU-03 | TODO |  |  |
+| CPU-04 | TODO |  |  |
+| CPU-05 | TODO |  |  |
+| CPU-06 | TODO |  |  |
+| CPU-07 | TODO |  |  |
+| CPU-08 | TODO |  |  |
+| CPU-09 | TODO |  |  |
+| CPU-10 | TODO |  |  |
+| CPU-11 | TODO |  |  |
+| CPU-12 | TODO |  |  |
+| CPU-13 | TODO |  |  |
+| CPU-14 | TODO |  |  |
+| CPU-15 | TODO |  |  |
+| CPU-16 | TODO |  |  |
+| CPU-17 | TODO |  |  |
+| CPU-18 | TODO |  |  |
+| CPU-19 | TODO |  |  |
+| CPU-20 | TODO |  |  |
+| CPU-21 | TODO |  |  |
+| CPU-22 | TODO |  |  |
+| CPU-23 | TODO |  |  |
+| CPU-24 | TODO |  |  |
+
+<!-- /progress -->
 ## How to read this file
 
 - **Status**

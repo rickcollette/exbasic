@@ -1,0 +1,14 @@
+Name: Private strings built in loops or changed by pointers
+Test: run
+Input:
+typed text
+.
+Output:
+abababababab
+<<<<<<>>>>>>
+length 9.length 9.length 9.
+0123456789
+hello 77 88
+filled by reference 55
+A--12345/abc/a much longer string2
+typed text33

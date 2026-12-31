@@ -1,0 +1,12 @@
+Name: Channel and color after AND, OR or a FUNC in PRINT
+Test: run
+Check: CHANFIX.TXT
+1
+6
+A1B
+.
+Output:
+SCREEN 1
+SCREEN 2
+SCREEN 3
+±PLAIN
