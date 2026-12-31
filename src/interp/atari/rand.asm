@@ -45,9 +45,11 @@ get_l:  iny
         bpl     get_l
         sta     tmp1
 
-        ; Now, get a number in the range
+        ; Now, get a number in the range.  RANDOM shifts one bit each cycle, so
+        ; the reads must be at least 8 cycles apart to not share bits: the
+        ; comparison uses absolute addressing to last one more cycle.
 retry:  ldx     RANDOM
-        cpx     tmp1
+        cpx     a:tmp1
         lda     RANDOM
         sta     tmp2
         sbc     tmp1+1

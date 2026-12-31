@@ -39,6 +39,18 @@ All notable changes to exBASIC are documented here.
   error instead of a file name. Folders with a dot in the name, quotes in
   arguments, and drive letters in `-target-path` work. Numbers with leading
   zeros in the options are decimal.
+- The listings of `-l` and `-ls` can be compiled again: they lost the names of
+  functions, types, and the statements after `THEN`.
+- `?` prints `LONG`, `UWORD` and `TEXT` values, as `PRINT`. `RETURN X ELSE ...`
+  and the abbreviation `EL.` work in the line of an `IF ... THEN`, and `M.`,
+  `E.`, `A.` and `O.` in expressions with floating point.
+- A string that was never assigned can be a `BYREF` argument, the first value
+  was lost.
+- Fixes `FOR` loops in machine code when the counter is changed with its
+  address.
+- `NOPEN` does not change the memory after a full `STRING(n)`.
+- The two bytes of `RAND` are independent, one bit was repeated.
+- Floating point comparisons are about 30% faster and can't overflow.
 - The memory report gives the real free memory, it was about 8 KB too high, and
   describes the program written. The recursion estimate includes the limit of
   the 6502 stack.

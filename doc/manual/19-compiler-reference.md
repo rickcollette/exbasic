@@ -464,9 +464,10 @@ F.I=1T.3:TOTAL=TOTAL+I:N.I
 I.TOTAL>5T.?"BIG":?"TOTAL=";TOTAL
 ```
 
-The minimizer does not check the whole program: always compile the
-minimized listing and check that it gives the same program.  It also does
-not remove extra parentheses or join `DATA` statements.  A bad number gives
+A line with `IF ... THEN` can't be divided: if it is longer than *columns* it
+is written complete, with a warning.  Each `FUNC` starts a new line.  The
+minimizer does not remove extra parentheses or join `DATA` statements.  A bad
+number gives
 `'-ls' option needs line length from 1 to 256`.
 
 ### -prof

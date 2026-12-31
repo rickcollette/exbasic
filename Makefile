@@ -306,6 +306,7 @@ BASE_AS_SRC=\
     src/interp/shl8.asm\
     src/interp/strfunc.asm\
     src/interp/strindex.asm\
+    src/interp/strref.asm\
     src/interp/strtmp.asm\
     src/interp/ushl.asm\
     src/interp/usr.asm\

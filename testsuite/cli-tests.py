@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -310,6 +311,29 @@ def test_target_files(root):
     (root / "prog.bas").write_text("JUMPZ\nPRINT DPEEK(741)\n")
     build(root, *paths, "-t:extra", "-g", "prog.bas")
     assert output(root, "prog.xex") == ["*-28672"], output(root, "prog.xex")
+
+
+def test_listings(root):
+    """The listings give the same program"""
+    tests = pathlib.Path(__file__).parent / "tests"
+    for name in ("abbrev", "data-rom", "exb-func", "exb-names", "exb-shortcirc", "fix-text-values",
+                 "fp-fun", "frame-buffers", "native-declare", "print-question", "stmt-nopen",
+                 "wide-function", "wide-integers"):
+        shutil.copy(tests / f"{name}.bas", root)
+        extra = [str(tests / f"{name}.asm")] if (tests / f"{name}.asm").exists() else []
+        for option in (["-l:lst"], ["-l:lst", "-ls:100"]):
+            build(root, "-n", *option, "-o", "source.xex", f"{name}.bas", *extra)
+            (root / "list.bas").write_bytes((root / f"{name}.lst").read_bytes())
+            build(root, "-n", "-o", "list.xex", "list.bas", *extra)
+            assert (root / "source.xex").read_bytes() == (root / "list.xex").read_bytes(), name
+
+
+def test_unused_strings(root):
+    """No hidden strings for a "+" that is not of strings"""
+    (root / "prog.bas").write_text('A$ = "AB"\nPRINT LEN(A$) + 1\n')
+    build(root, "-c", "-n", "prog.bas")
+    code = (root / "prog.asm").read_text("latin1")
+    assert "eb_str_A" in code and "0T" not in code, code
 
 
 def run(test):

@@ -253,7 +253,8 @@ The _url$_ can be given in two ways:
 - **A string variable** (or string array element).  The URL is used
   where it is stored: `NOPEN` writes a zero byte after the last
   character to end it.  The URL can have up to 254 characters; a 255
-  character string loses its last character.
+  character string loses its last character.  In a full `STRING(n)`
+  variable the byte after the string is restored after the call.
 - **Any other string expression**, such as a constant or `"N:TCP://" +
   Host$`.  The URL is copied to the OS line buffer (at $580) with an EOL
   at the end.  It can have up to 127 characters; longer URLs are cut.

@@ -1,0 +1,8 @@
+Name: BYREF of a string not assigned
+Test: run
+Output:
+[A]
+[AA]
+[A]
+[AA]
+AA

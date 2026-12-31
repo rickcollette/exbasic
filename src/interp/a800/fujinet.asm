@@ -30,7 +30,7 @@
         .include        "atari.inc"
 
         .import         get_pointers, get_str_eol
-        .importzp       move_dest, saddr
+        .importzp       move_dest, saddr, string_capacity
 
         .export         FUJI_NOPEN, FUJI_NOPEN_CONST, FUJI_COMMON
 
@@ -39,27 +39,44 @@
 ; Open a network connection.  SADDR points to the URL string variable
 ; slot.  get_pointers allocates the string if needed, so an empty
 ; variable works too.
+; The URL needs a zero at the end.  A full string with a declared size has no
+; space for it, so the byte after the string is saved and restored.
 .proc   FUJI_NOPEN
         jsr     get_pointers
+
+        ldx     move_dest
+        ldy     move_dest+1
+        inx
+        bne     :+
+        iny
+:       stx     $304
+        sty     $305
 
         ldy     #0
         lda     (move_dest),y
         tay
         iny
-        bne     lenok
+        bne     :+
         ; The string allocation has no byte after 255 characters.
         ; Truncate the last character so the URL is still terminated.
-        ldy     #255
-lenok:
+        dey
+:       lda     (move_dest),y
+        pha
+        tya
+        pha
         lda     #0
         sta     (move_dest),y
-
-        ldx     move_dest
-        ldy     move_dest+1
-        inx
-        bne     FUJI_SETBUF
+        jsr     FUJI_COMMON
+        pla
+        tay
+        dey                     ; Length, or 254 if it was truncated
+        cpy     string_capacity
         iny
-.endproc        ; Fall through
+        pla
+        bcc     :+
+        sta     (move_dest),y
+:       rts
+.endproc
 
 .proc   FUJI_SETBUF
         stx     $304

@@ -17,6 +17,7 @@
  */
 
 // parser-actions.cc: parser functions called from the parsing tables
+#include <cctype>
 #include <cstring>
 #include "parser-actions.h"
 #include "ifile.h"
@@ -287,7 +288,7 @@ static bool SMB_E_EOL(parse &s)
         s.add_text("\'");
         return SMB_E_REM(s);
     }
-    return (s.eos() || s.peek(':') || s.eol() || (s.line_ifs > 0 && next_is_word(s, "ELSE")));
+    return (s.eos() || s.peek(':') || s.eol() || (s.line_ifs > 0 && next_is_word(s, "ELse")));
 }
 
 // The integer expression ends here: it is not followed by an operator that
@@ -295,25 +296,18 @@ static bool SMB_E_EOL(parse &s)
 // the parser read the whole expression as floating point.
 static bool next_is_word(parse &s, const char *w)
 {
-    size_t n = strlen(w);
-    if(s.pos + n > s.str.length())
-        return false;
-    for(size_t i = 0; i < n; i++)
+    // As in the syntax, the lower case letters can be replaced with a "."
+    size_t p = s.pos;
+    for(; *w; w++, p++)
     {
-        char c = s.str[s.pos + i];
-        if(c >= 'a' && c <= 'z')
-            c = c - 'a' + 'A';
-        if(c != w[i])
+        char c = p < s.str.length() ? s.str[p] : 0;
+        if(c == '.' && std::islower((unsigned char)*w))
+            return true;
+        if(std::toupper((unsigned char)c) != std::toupper((unsigned char)*w))
             return false;
     }
-    if(s.pos + n < s.str.length())
-    {
-        char c = s.str[s.pos + n];
-        if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-           c == '_' || c == '$' || c == '%' || c == '.')
-            return false;
-    }
-    return true;
+    char c = p < s.str.length() ? s.str[p] : 0;
+    return !parse::is_word_char(c) && c != '$' && c != '%' && c != '.';
 }
 
 static bool SMB_E_EXPR_END(parse &s)
@@ -325,7 +319,7 @@ static bool SMB_E_EXPR_END(parse &s)
     {
         char c = s.str[s.pos];
         op = c == '+' || c == '-' || c == '*' || c == '/' || c == '^' || c == '&' ||
-             c == '!' || next_is_word(s, "MOD") || next_is_word(s, "EXOR");
+             c == '!' || next_is_word(s, "Mod") || next_is_word(s, "Exor");
     }
     s.pos = p;
     return !op;
@@ -409,8 +403,8 @@ static bool SMB_E_ITEM_END(parse &s)
     if(s.pos < s.str.length())
     {
         char c = s.str[s.pos];
-        op = c == '=' || c == '<' || c == '>' || next_is_word(s, "AND") ||
-             next_is_word(s, "OR");
+        op = c == '=' || c == '<' || c == '>' || next_is_word(s, "And") ||
+             next_is_word(s, "Or");
     }
     s.pos = p;
     return !op;
@@ -427,7 +421,7 @@ static bool SMB_E_FP_EXPR_END(parse &s)
     if(s.pos < s.str.length())
     {
         char c = s.str[s.pos];
-        op = c == '&' || c == '!' || next_is_word(s, "MOD") || next_is_word(s, "EXOR");
+        op = c == '&' || c == '!' || next_is_word(s, "Mod") || next_is_word(s, "Exor");
     }
     s.pos = p;
     return !op;
@@ -593,7 +587,7 @@ static bool array_decl_type(parse &s, const std::string &expected,
         s.pos = saved;
         return false;
     }
-    s.add_text(" AS " + expected);
+    s.add_source("AS " + expected);
     return s.emit_byte(symbol);
 }
 
@@ -709,7 +703,7 @@ bool line_if_else_next(parse &s)
 {
     auto p = s.pos;
     s.skipws();
-    bool r = s.line_ifs > 0 && next_is_word(s, "ELSE");
+    bool r = s.line_ifs > 0 && next_is_word(s, "ELse");
     s.pos = p;
     return r;
 }
@@ -949,6 +943,7 @@ static int parse_fp_exp(parse &s)
 
 static atari_fp get_fp_number(parse &s)
 {
+    auto start = s.pos;
     // Optional sign
     bool sign = s.expect('-');
 
@@ -988,6 +983,10 @@ static atari_fp get_fp_number(parse &s)
 
     auto fp = atari_fp(num);
     auto sn = fp.to_string();
+    // A floating point number in the source must be one in the listing
+    if(s.str.substr(start, s.pos - start).find_first_of(".Ee") != std::string::npos &&
+       sn.find_first_of(".E") == std::string::npos)
+        sn += ".0";
     s.debug("(got '" + sn + "')");
     s.add_text(sn);
     s.add_s_fp(sn);
@@ -1112,6 +1111,7 @@ static bool SMB_E_DATA_SET_SEGMENT(parse &s)
     if(s.get_ident(seg))
     {
         s.labels[s.last_label].set_segment(seg);
+        s.add_source(seg);
         return true;
     }
     else
@@ -1257,6 +1257,7 @@ static std::map<std::string, bool (*)(parse &s)> actions = {
     {"E_BOUNDED_ASSIGN_END", exb_E_BOUNDED_ASSIGN_END},
     {"E_STRING_MUTABLE", exb_E_STRING_MUTABLE},
     {"E_STRING_POINTER", exb_E_STRING_POINTER},
+    {"E_STRING_REF", exb_E_STRING_REF},
     {"E_MULTI_TARGETS", exb_E_MULTI_TARGETS},
     {"E_LOOP_EXIT", exb_E_LOOP_EXIT},
     {"E_EMPTY_STRING", exb_E_EMPTY_STRING},

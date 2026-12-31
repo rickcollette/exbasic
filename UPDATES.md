@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 74 DONE, 61 TODO.
+Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -26,7 +26,7 @@ Work on branch `updates-implementation`. 74 DONE, 61 TODO.
 | BUG-13 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-14 | DONE | 31dd26f | cli-tests.py memory report: equal to FRE() + 1 in 4 modes |
 | BUG-15 | DONE | 31dd26f | cli-tests.py startup need: 4 programs with a DIM that is skipped |
-| BUG-16 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-16 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-17 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-18 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-19 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
@@ -42,26 +42,26 @@ Work on branch `updates-implementation`. 74 DONE, 61 TODO.
 | BUG-29 | DONE | 25f8030 | err-const-result.bas |
 | BUG-30 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-31 | TODO |  |  |
-| BUG-32 | TODO |  |  |
+| BUG-32 | DONE |  | test fix-nopen-full |
 | BUG-33 | DONE | 25f8030 | err-div-const.bas |
 | BUG-34 | DONE | 25f8030 | err-common-blob.bas |
 | BUG-35 | DONE | 25f8030 | err-two-dots.bas |
-| BUG-36 | TODO |  |  |
-| BUG-37 | TODO |  |  |
-| BUG-38 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-36 | DONE |  | cli-tests listings; all 183 programs give the same code from -l and -ls |
+| BUG-37 | DONE |  | cli-tests unused strings |
+| BUG-38 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-39 | DONE | bd91315 | cli-tests.py module variables, fails before |
-| BUG-40 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-40 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-41 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-42 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-43 | DONE | 31dd26f | cli-tests.py address options |
-| BUG-44 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-44 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-45 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-46 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-47 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-48 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-49 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-50 | TODO |  |  |
-| BUG-51 | TODO |  |  |
+| BUG-50 | DONE |  | Altirra: repeated bit in 319 of 400 values before, 188 now |
+| BUG-51 | DONE |  | FP_CMP compares the bytes, no subtraction. The ROM of Altirra gave the right result before, so the failure was not reproduced; test fix-fp-compare |
 | BUG-52 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-53 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-54 | TODO |  |  |
@@ -73,9 +73,9 @@ Work on branch `updates-implementation`. 74 DONE, 61 TODO.
 | BUG-60 | DONE | bd91315 | EXE_END writes $40 to NMIEN, used by BREAK and errors. By inspection, NMIEN can't be read back |
 | BUG-61 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-62 | DONE | 4baa153 | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
-| BUG-63 | TODO |  |  |
+| BUG-63 | DONE |  | test fix-byref-empty |
 | BUG-64 | DONE | 25f8030 | fix-number-values.bas |
-| BUG-65 | TODO |  |  |
+| BUG-65 | DONE |  | test fix-for-address |
 | BUG-66 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | INC-01 | TODO |  |  |
 | INC-02 | TODO |  |  |
@@ -84,7 +84,7 @@ Work on branch `updates-implementation`. 74 DONE, 61 TODO.
 | INC-05 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
-| INC-08 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| INC-08 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | INC-09 | TODO |  |  |
 | INC-10 | TODO |  |  |
 | INC-11 | TODO |  |  |
@@ -144,7 +144,7 @@ Work on branch `updates-implementation`. 74 DONE, 61 TODO.
 | CPU-20 | TODO |  |  |
 | CPU-21 | TODO |  |  |
 | CPU-22 | TODO |  |  |
-| CPU-23 | TODO |  |  |
+| CPU-23 | DONE |  | 1103 to 770 cycles per comparison, 37 bytes more |
 | CPU-24 | TODO |  |  |
 
 <!-- /progress -->

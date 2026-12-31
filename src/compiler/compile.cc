@@ -282,9 +282,88 @@ static void diagnose_line(const std::string &line, size_t start)
         throw parse_error("missing ')' for this '('", open_pos);
 }
 
+// Writes the listing of a program. The statements after "IF ... THEN" must stay
+// in the same line.
+class listing_writer
+{
+    std::ostream &file;
+    unsigned columns; // 0 for the long listing
+    std::string line; // short listing: line being filled
+    std::string unit; // statements that can't be separated
+    bool empty = true;
+
+    static bool is_else(const std::string &t)
+    {
+        return t.compare(0, 3, "EL.") == 0 ||
+               (t.compare(0, 4, "ELSE") == 0 && (t.size() == 4 || !parse::is_word_char(t[4])));
+    }
+
+    void write_unit()
+    {
+        if(!columns)
+        {
+            if(!empty)
+                file << unit << "\n";
+        }
+        else if(unit.size())
+        {
+            // These are searched at the start of the lines
+            bool first = unit.compare(0, 5, "FUNC ") == 0 || unit.compare(0, 2, "D.") == 0 ||
+                         unit.compare(0, 8, "DECLARE ") == 0;
+            if(line.size() && (first || line.size() + 1 + unit.size() > columns))
+                end_line();
+            line += (line.empty() ? "" : ":") + unit;
+        }
+        unit.clear();
+        empty = true;
+    }
+
+    void end_line()
+    {
+        if(line.size() > columns)
+            std::cerr << "warning: line longer than " << columns
+                      << " characters in the listing, an IF ... THEN can't be divided\n";
+        if(line.size())
+            file << line << '\x9B';
+        line.clear();
+    }
+
+  public:
+    listing_writer(std::ostream &file, unsigned columns): file(file), columns(columns) {}
+
+    // Adds one statement, "joined" if it is after THEN in the same line
+    void add(std::string txt, bool joined)
+    {
+        if(!joined)
+        {
+            write_unit();
+            unit = txt;
+            empty = false;
+            return;
+        }
+        txt.erase(0, txt.find_first_not_of(' '));
+        if(txt.empty())
+            return;
+        unit += (is_else(txt) ? " " : columns ? ":" : " : ") + txt;
+    }
+
+    // Ends a source line, "after_if" if it has an "IF ... THEN"
+    void end_source_line(bool after_if)
+    {
+        write_unit();
+        if(after_if && columns)
+            end_line();
+    }
+
+    void finish()
+    {
+        write_unit();
+        end_line();
+    }
+};
+
 static bool parse_line(std::string line, int ln, parse &s, bool show_text,
-                       unsigned short_text, const syntax::sm_list &sl,
-                       std::string &short_line, std::ostream &list_file)
+                       bool short_text, const syntax::sm_list &sl, listing_writer &list)
 {
     s.new_line(line, ln);
     s.line_ifs = 0;
@@ -296,6 +375,7 @@ static bool parse_line(std::string line, int ln, parse &s, bool show_text,
         s.statement_code = s.code->size();
         s.block_error.clear();
         auto stmt_start = s.pos;
+        bool after_then = s.line_ifs > 0;
         if(!syntax::parse_start(s, sl) ||
            (s.pos != line.length() && !s.peek(':') && !line_if_else_next(s)))
         {
@@ -343,31 +423,15 @@ static bool parse_line(std::string line, int ln, parse &s, bool show_text,
         }
         else
         {
-            if(short_text > 0)
-            {
-                auto txt = s.expand.get_short();
-                if(txt.size())
-                {
-                    if(!short_line.size())
-                        short_line = txt;
-                    else if(short_line.size() + 1 + txt.size() <= short_text)
-                    {
-                        short_line += ':';
-                        short_line += txt;
-                    }
-                    else
-                    {
-                        list_file << short_line << '\x9B';
-                        short_line = txt;
-                    }
-                }
-            }
+            if(short_text)
+                list.add(s.expand.get_short(), after_then);
             else if(show_text)
-                list_file << s.expand.get() << "\n";
+                list.add(s.expand.get(), after_then);
         }
 
         s.expect(':');
     }
+    list.end_source_line(s.line_ifs > 0);
     // Close the "IF ... THEN" of this line
     for(; s.line_ifs > 0; s.line_ifs--)
         if(!close_line_if(s))
@@ -996,34 +1060,39 @@ static std::vector<std::string> split_statements(const std::string &line)
 static bool return_with_value(const std::string &st)
 {
     auto u = to_upper(st);
-    // Search for THEN outside strings, and check the statement after it
-    if(u.compare(0, 2, "IF") == 0)
+    // The word at position p is the keyword, or an abbreviation with at least
+    // "min" letters
+    auto keyword = [&](size_t p, const std::string &w, size_t min) -> size_t {
+        size_t n = 0;
+        while(n < w.size() && p + n < u.size() && u[p + n] == w[n])
+            n++;
+        if(n >= min && p + n < u.size() && u[p + n] == '.')
+            return n + 1;
+        return n == w.size() && (p + n == u.size() || !parse::is_word_char(u[p + n])) ? n : 0;
+    };
+    // Check the statements after THEN and ELSE, outside strings
+    bool in_str = false;
+    for(size_t i = 0; i < u.size(); i++)
     {
-        bool in_str = false;
-        for(size_t i = 0; i + 4 <= u.size(); i++)
+        if(u[i] == '"')
+            in_str = !in_str;
+        else if(!in_str && u[i] == '\'')
+            break;
+        else if(!in_str && i && !parse::is_word_char(u[i - 1]))
         {
-            if(u[i] == '"')
-                in_str = !in_str;
-            else if(!in_str && u.compare(i, 4, "THEN") == 0)
-            {
-                auto rest = u.substr(i + 4);
-                auto a = rest.find_first_not_of(" \t");
-                if(a != std::string::npos && return_with_value(rest.substr(a)))
-                    return true;
-            }
+            size_t n = keyword(i, "THEN", 1);
+            if(!n)
+                n = keyword(i, "ELSE", 2);
+            auto a = n ? u.find_first_not_of(" \t", i + n) : u.npos;
+            if(a != u.npos && return_with_value(u.substr(a)))
+                return true;
         }
     }
-    size_t len = 0;
-    if(u.compare(0, 6, "RETURN") == 0)
-        len = 6;
-    else
-        for(size_t l = 3; l < 6; l++)
-            if(u.size() > l && u.compare(0, l, std::string("RETURN", l)) == 0 && u[l] == '.')
-                len = l + 1;
+    auto len = keyword(0, "RETURN", 3);
     if(!len)
         return false;
-    auto rest = u.substr(len);
-    return rest.find_first_not_of(" \t") != std::string::npos;
+    auto rest = u.find_first_not_of(" \t", len);
+    return rest != u.npos && u[rest] != '\'' && !keyword(rest, "ELSE", 2);
 }
 
 // Returns the position after the FUNC keyword, or 0 if not a FUNC line
@@ -1040,12 +1109,22 @@ static size_t func_header(const std::string &line)
 // Returns the position after DECLARE for a native declaration line.
 static size_t native_decl_header(const std::string &line)
 {
-    size_t p = line.find_first_not_of(" \t");
-    if(p == std::string::npos || to_upper(line.substr(p, 7)) != "DECLARE")
+    static const std::string word = "DECLARE";
+    size_t p = line.find_first_not_of(" \t"), n = 0;
+    if(p == std::string::npos)
         return 0;
-    if(p + 7 >= line.size() || (line[p + 7] != ' ' && line[p + 7] != '\t'))
+    auto u = to_upper(line.substr(p));
+    while(n < word.size() && n < u.size() && u[n] == word[n])
+        n++;
+    if(!n || n >= u.size())
         return 0;
-    return p + 7;
+    if(u[n] == '.')
+    {
+        // Also the abbreviation of other statements
+        auto a = u.find_first_not_of(" \t", ++n);
+        return a != u.npos && u.compare(a, 6, "NATIVE") == 0 ? p + n : 0;
+    }
+    return n == word.size() && (u[n] == ' ' || u[n] == '\t') ? p + n : 0;
 }
 
 // Pre-scan: registers all FUNC signatures, so calls can appear before the
@@ -1527,14 +1606,14 @@ int compiler::compile_file(std::string iname, std::string output_filename,
             }
         }
 
-        std::string list_prog;
+        listing_writer list(lstfile, short_text);
         for(auto &sl_line : src)
         {
             try
             {
                 if(do_debug)
                     std::cout << sl_line.file << ": parsing line " << sl_line.line << "\n";
-                parse_line(sl_line.text, ln, s, show_text, short_text, sl, list_prog, lstfile);
+                parse_line(sl_line.text, ln, s, show_text, short_text > 0, sl, list);
                 ln += sl_line.nlines;
             }
             catch(parse_error &e)
@@ -1576,9 +1655,7 @@ int compiler::compile_file(std::string iname, std::string output_filename,
             std::cout << "MAX LEVEL: " << s.maxlvl << "\n";
         }
 
-        // Show short line
-        if(short_text && list_prog.size())
-            lstfile << list_prog << '\x9B';
+        list.finish();
 
         // Check unclosed loops, reporting the file and line where they start
         if(s.jumps.size())

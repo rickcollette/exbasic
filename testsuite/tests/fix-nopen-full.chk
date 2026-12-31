@@ -1,0 +1,5 @@
+Name: NOPEN with a full string
+Test: run
+Output:
+1234567890 ABC 3 1
+255

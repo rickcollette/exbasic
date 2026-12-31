@@ -94,11 +94,12 @@ NATIVE_ARG_CHECK:
         E_NARG_BAD
 
 # A BYREF string argument must be a mutable lvalue.  Both scalar forms and
-# string-array elements already evaluate to the Pascal-string data pointer.
+# string-array elements evaluate to the Pascal-string data pointer.  The string
+# is allocated here if the variable was never assigned.
 REF_STR_ARG:
-        emit { TOK_VAR_LOAD, VT_STRING } E_VAR_SEARCH E_STRING_MUTABLE E_STRING_POINTER "$"
-        emit TOK_VAR_LOAD E_TYPED_STRING_VAR E_STRING_MUTABLE E_STRING_POINTER
-        ARRAY_STRING_ADDR emit TOK_DPEEK
+        emit { TOK_VAR_LOAD, VT_STRING } E_VAR_SEARCH E_STRING_MUTABLE E_STRING_POINTER "$" E_STRING_REF
+        emit TOK_VAR_LOAD E_TYPED_STRING_VAR E_STRING_MUTABLE E_STRING_POINTER E_STRING_REF
+        ARRAY_STRING_ADDR emit TOK_STR_REF
 
 REF_BLOB_ARG:
         emit TOK_VAR_LOAD E_TYPED_BLOB_VAR E_STRING_MUTABLE
@@ -180,12 +181,22 @@ ADR_EXPR:<
         emit TOK_VAR_LOAD E_TYPED_TEXT_VAR emit { TOK_PUSH, TOK_BYTE, 2, TOK_ADD }
         emit TOK_VAR_LOAD E_TYPED_BLOB_VAR emit { TOK_PUSH, TOK_BYTE, 2, TOK_ADD }
 
+# PRINT of only one LONG, UWORD or TEXT value or comparison, up to the end of
+# the statement
+PRINT_TYPED:
+        emit TOK_VAR_LOAD E_TYPED_TEXT_VAR E_EOL emit { TOK_PRINT_TEXT, TOK_BYTE_PUT, ATEOL }
+        emit TOK_VAR_LOAD E_TYPED_TEXT_VAR TEXT_COMP_RIGHT \
+             E_EOL emit { TOK_INT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
+        LONG_PRINT_EXPR E_EOL emit { TOK_PRINT_LONG, TOK_BYTE_PUT, ATEOL }
+        UWORD_PRINT_EXPR E_EOL emit { TOK_UINT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
+        LONG_PRINT_EXPR LONG_COMP_RIGHT E_EOL emit { TOK_INT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
+        UWORD_PRINT_EXPR UWORD_COMP_RIGHT E_EOL emit { TOK_INT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
+
 # Statements, added before the standard ones so that "ENDFUNC" is not parsed
 # as "END".
 STATEMENT:<
-        "PRInt" emit TOK_VAR_LOAD E_TYPED_TEXT_VAR emit { TOK_PRINT_TEXT, TOK_BYTE_PUT, ATEOL }
-        "PRInt" emit TOK_VAR_LOAD E_TYPED_TEXT_VAR TEXT_COMP_RIGHT \
-             emit { TOK_INT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
+        "PRInt" PRINT_TYPED
+        "?" PRINT_TYPED
         "Declare" E_NATIVE_DECL
         "DIm" E_TYPED_DIM
         "FUNC" E_FUNC_DEF
@@ -196,10 +207,6 @@ STATEMENT:<
         "Loop" LOOP_COND
         E_NCALL_STMT "(" NATIVE_ARGS ")" E_NCALL_END
         E_FCALL_STMT "(" FUNC_ARGS ")" E_FCALL_END
-        "PRInt" LONG_PRINT_EXPR emit { TOK_PRINT_LONG, TOK_BYTE_PUT, ATEOL }
-        "PRInt" UWORD_PRINT_EXPR emit { TOK_UINT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
-        "PRInt" LONG_PRINT_EXPR LONG_COMP_RIGHT emit { TOK_INT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
-        "PRInt" UWORD_PRINT_EXPR UWORD_COMP_RIGHT emit { TOK_INT_STR, TOK_PRINT_STR, TOK_BYTE_PUT, ATEOL }
 
 # Conditions in DO and LOOP, in separate rules so the parser skips spaces
 DO_COND: 'WHILE' or 'UNTIL'

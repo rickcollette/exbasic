@@ -40,6 +40,7 @@
 // functions can be called before they are defined.
 
 #include "parser-exbasic.h"
+#include "parser-actions.h"
 #include "parser.h"
 #include <functional>
 
@@ -171,7 +172,7 @@ static VarType parse_suffix(parse &s)
 static bool at_statement_end(parse &s)
 {
     s.skipws();
-    if(s.eos() || s.peek(':') || s.peek('\''))
+    if(s.eos() || s.peek(':') || s.peek('\'') || line_if_else_next(s))
         return true;
     char c = s.str[s.pos];
     return c == '\n' || c == '\r' || c == '\x9B';
@@ -568,7 +569,7 @@ bool exb_E_NATIVE_DECL(parse &s)
         throw parse_error(error, s.pos);
     if(!s.native_funcs.count(decl.name))
         throw parse_error("native declaration was not registered by the prescan", s.pos);
-    s.add_text(s.str.substr(start, s.pos - start));
+    s.add_source(s.str.substr(start, s.pos - start));
     return true;
 }
 
@@ -692,6 +693,9 @@ static bool inside_routine(parse &s)
 // Keywords must be followed by a space, so "LOCALX = 1" is an assignment
 static bool space_after_keyword(parse &s)
 {
+    // Not needed after an abbreviation
+    if(s.pos && s.pos < s.str.size() && s.str[s.pos - 1] == '.')
+        return true;
     return s.pos < s.str.size() && (s.str[s.pos] == ' ' || s.str[s.pos] == '\t');
 }
 
@@ -717,7 +721,7 @@ bool exb_E_FUNC_DEF(parse &s)
     if(lbl.is_defined())
         return s.loop_error("FUNC name '" + f.name + "' already used by DATA");
     lbl.define();
-    s.add_text(text);
+    s.add_source(text);
 
     // Move function code out of the main code
     auto l = s.push_loop(LT_BLOCK);
@@ -806,7 +810,7 @@ bool exb_E_FUNC_LOCAL(parse &s)
             s.typed_vars[typed_scope_key(f.name, v.name)] = k;
         emit_zero(s, k, v.type);
     }
-    s.add_text(text);
+    s.add_source(text);
     return true;
 }
 
@@ -858,7 +862,7 @@ bool exb_E_TYPED_DIM(parse &s)
             s.emit_tok("TOK_VAR_STORE_0");
             s.emit_varn(key);
         }
-        s.add_text(name + " AS " + type_name);
+        s.add_source(name + " AS " + type_name);
         return true;
     }
     VarType var_type = type_name == "STRING" ? VT_STRING
@@ -897,11 +901,11 @@ bool exb_E_TYPED_DIM(parse &s)
     if(!s.cur_func.empty())
     {
         s.funcs[s.cur_func].locals.push_back(key);
-        s.add_text(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
+        s.add_source(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
         return true;
     }
     // The variable is linked with the address of its buffer
-    s.add_text(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
+    s.add_source(name + " AS " + type_name + "(" + std::to_string(capacity) + ")");
     return true;
 }
 
@@ -1056,7 +1060,7 @@ static bool typed_integer_literal(parse &s, char suffix, uint64_t positive_max,
     if((!negative && value > positive_max) || (negative && value > negative_max))
         throw parse_error(std::string(1, suffix) + " literal out of range", token_start);
     result = negative ? uint32_t(0u - uint32_t(value)) : uint32_t(value);
-    s.add_text(s.str.substr(token_start, s.pos - token_start));
+    s.add_source(s.str.substr(token_start, s.pos - token_start));
     s.skipws();
     return true;
 }
@@ -1086,7 +1090,7 @@ bool exb_E_LONG_DECIMAL(parse &s)
         s.pos = start;
         return false;
     }
-    s.add_text(s.str.substr(first, s.pos - first));
+    s.add_source(s.str.substr(first, s.pos - first));
     s.skipws();
     return s.emit_dword(value);
 }
@@ -1215,6 +1219,21 @@ bool exb_E_STRING_POINTER(parse &s)
 {
     if(!s.code->empty() && s.code->back().is_varn())
         s.string_pointers.insert(s.code->back().get_varname());
+    return true;
+}
+
+// Changes "VAR_LOAD x" to a reference that allocates the string, if it can be
+// not assigned: not needed in the ones with a fixed buffer.
+bool exb_E_STRING_REF(parse &s)
+{
+    auto &c = *s.code;
+    if(c.size() < 2 || !c.back().is_varn())
+        return true;
+    auto key = c.back().get_varname();
+    if(key[0] == '0' || s.bounded_buffers.count(key))
+        return true;
+    c[c.size() - 2] = codew::ctok("TOK_VAR_ADDR", c.back().linenum());
+    s.emit_tok("TOK_STR_REF");
     return true;
 }
 
@@ -1555,7 +1574,7 @@ static bool fcall_start(parse &s, parse::fcall_kind kind)
         s.emit_tok("TOK_PUSH");
     }
     s.fcalls.push_back({name, kind, start, {}, result_keys, s.code->size()});
-    s.add_text(name + type_suffix(t));
+    s.add_source(name + (f.explicit_return_type ? std::string() : type_suffix(t)));
     return true;
 }
 
@@ -1605,7 +1624,7 @@ static bool native_call_start(parse &s, bool statement, VarType expected = VT_UN
     s.emit_word(decl.symbol);
     s.emit_tok("TOK_USR_ADDR");
     s.native_calls.push_back({name, statement, start, {}});
-    s.add_text(name);
+    s.add_source(name);
     return true;
 }
 
@@ -1876,7 +1895,7 @@ bool exb_E_MULTI_TARGETS(parse &s)
     if(!parse_name_list(s, list, text) || list.size() < 2)
         return false;
     s.multi_targets = list;
-    s.add_text(text);
+    s.add_source(text);
     return true;
 }
 
@@ -1921,7 +1940,7 @@ bool exb_E_COMMON(parse &s)
     }
     s.common_vars = list;
     s.has_common = true;
-    s.add_text(text);
+    s.add_source(text);
     s.emit_tok("TOK_NUM");
     s.emit_word("DO_COMMON_LOAD");
     s.emit_tok("TOK_USR_ADDR");
@@ -2640,24 +2659,21 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
     for(const auto &c : code)
         if(c.is_varn())
             referenced_vars.insert(c.get_varname());
+    auto unused_temp = [&](const std::string &key) {
+        auto name = local_display_name(key);
+        size_t i = 0;
+        while(i < name.size() && std::isdigit((unsigned char)name[i]))
+            i++;
+        return i && i + 1 == name.size() && name[i] == 'T' && !referenced_vars.count(key);
+    };
     for(auto &entry : s.funcs)
     {
         auto &locals = entry.second.locals;
-        for(auto local = locals.begin(); local != locals.end();)
-        {
-            auto name = local_display_name(*local);
-            bool concat_temp = name.size() > 1 && name.back() == 'T';
-            for(size_t i = 0; concat_temp && i + 1 < name.size(); i++)
-                concat_temp = std::isdigit((unsigned char)name[i]);
-            if(concat_temp && !referenced_vars.count(*local))
-            {
-                s.vars.erase(*local);
-                local = locals.erase(local);
-            }
-            else
-                ++local;
-        }
+        locals.erase(std::remove_if(locals.begin(), locals.end(), unused_temp), locals.end());
     }
+    // The same for the ones in the main code
+    for(auto var = s.vars.begin(); var != s.vars.end();)
+        var = unused_temp(var->first) ? s.vars.erase(var) : std::next(var);
 
     // Assign true 16-bit frame offsets. Numeric values and reference
     // descriptors use their representation width. An owned legacy STRING

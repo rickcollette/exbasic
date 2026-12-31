@@ -1,0 +1,6 @@
+Name: FOR counter changed with its address
+Test: run
+Output:
+-32768
+-32767
+END -32766 3

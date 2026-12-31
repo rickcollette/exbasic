@@ -1,0 +1,13 @@
+Name: Printing with ? and abbreviated operators
+Test: run
+Output:
+70000
+70000
+A
+B
+END
+40000
+1
+TEXT VALUE
+2.5 3
+57

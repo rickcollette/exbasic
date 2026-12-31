@@ -617,9 +617,40 @@ class parse
             expand.add_space(s[0], s.size());
         expand.text += s;
     }
+    static bool is_word_char(char c)
+    {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+               c == '_';
+    }
+    // Separates the next word from a keyword in the shortened listing
+    void add_s_space()
+    {
+        if(expand.stext.size() && is_word_char(expand.stext.back()))
+            expand.stext += ' ';
+    }
+    // Adds source text to the shortened listing
+    void add_s_text(const std::string &t)
+    {
+        if(t.empty())
+            return;
+        if(is_word_char(t[0]))
+            add_s_space();
+        else if(expand.stext.size() && expand.stext.back() == ' ')
+            expand.stext.pop_back();
+        expand.stext += t;
+        if(is_word_char(t.back()))
+            expand.stext += ' ';
+    }
+    // Adds source text to both listings
+    void add_source(const std::string &t)
+    {
+        add_text(t);
+        add_s_text(t);
+    }
     void add_s_int(int x)
     {
         x = x & 0xFFFF;
+        add_s_space();
         if(x > 65536 - 9999)
             expand.stext += std::to_string(x - 65536);
         else
@@ -627,10 +658,12 @@ class parse
     }
     void add_s_fp(std::string n)
     {
+        add_s_space();
         expand.stext += n;
     }
     void add_s_var(std::string n)
     {
+        add_s_space();
         expand.stext += n;
         expand.stext += ' '; // Signals a VAR here
     }

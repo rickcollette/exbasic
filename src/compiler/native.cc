@@ -65,6 +65,7 @@ class native_gen
     std::vector<item> items;
     std::map<std::string, size_t> label_item; // label name -> item index
     std::map<std::string, std::vector<size_t>> refs; // label -> referencing items
+    std::set<std::string> address_used; // variables with its address used
     std::vector<codew> out;
     int lnum = 0;
     int nlabel = 0;
@@ -230,6 +231,16 @@ class native_gen
             items.push_back(it);
             p = q;
         }
+        // Variables with the address used in other ways than an access
+        static const std::set<std::string> access = {
+            "TOK_VAR_LOAD",  "TOK_PUSH_VAR_LOAD", "TOK_VAR_STORE",   "TOK_VAR_STORE_0",
+            "TOK_VAR_SADDR", "TOK_ADD_VAR",       "TOK_VAR_ADD_VAR", "TOK_PUSH_VAR_ADD_VAR",
+            "TOK_INCVAR",    "TOK_DECVAR",        "TOK_LONG_LOAD"};
+        for(auto &it : items)
+            if(!it.instr || !access.count(it.tok))
+                for(size_t k = 0; k < it.len; k++)
+                    if(code[it.pos + k].is_varn())
+                        address_used.insert(var_symbol(code[it.pos + k].get_varname()));
         // Label references
         for(size_t i = 0; i < items.size(); i++)
         {
@@ -948,10 +959,11 @@ class native_gen
     // True if the FOR loop "f", with its body from item "first" to "last",
     // can't overflow its variable and can compare it with the limit as a
     // constant: the start, limit and step are constants, the values stay in
-    // range, and nothing in the body changes the variable.
+    // range, and nothing in the body changes the variable. If the program uses
+    // the address of the variable, any store could change it.
     bool for_simple(const for_info &f, size_t first, size_t last)
     {
-        if(!f.range_known || f.var.empty())
+        if(!f.range_known || f.var.empty() || address_used.count(f.var))
             return false;
         long s = f.start, l = f.limit, p = f.step;
         if(p > 0 && (l + p > 32767 || l - s > 32767))

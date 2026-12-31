@@ -1,0 +1,5 @@
+Name: Floating point comparisons
+Test: run
+Output:
+110001 11001 110
+BAD 0

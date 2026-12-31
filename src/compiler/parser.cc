@@ -19,6 +19,7 @@
 // parser-actions.cc: parser functions called from the parsing tables
 #include "parser.h"
 #include "synt-sm-list.h"
+#include <cctype>
 #include <stdexcept>
 
 using namespace syntax;
@@ -109,12 +110,20 @@ static bool parse_literal(parse &s, std::string lit)
     // Convert some simple alternatives
     if(lit == "PRInt")
         lit = "?";
+    else if(lit == "COs")
+        lit = "COS"; // "CO." is COLOR in a PRINT
+    else if(lit == "ToString(")
+        lit = "TOString("; // "T." is TIME in a PRINT
     else if(lit == "ADR(")
     {
         lit = "&";
         s.expand.remove_parens++;
     }
 
+    // Two keywords written in full
+    if(s.expand.stext.size() && std::isalpha((unsigned char)s.expand.stext.back()) &&
+       std::isalpha((unsigned char)lit[0]))
+        s.expand.stext += ' ';
     for(auto c: lit)
     {
         if(c >= 'a' && c <= 'z')
