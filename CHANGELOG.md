@@ -2,7 +2,7 @@
 
 All notable changes to exBASIC are documented here.
 
-## Unreleased
+## [1.3.0] - 2026-12-31
 
 - Fixes loops that never ended when the counter started from a constant
   (`I=0 : WHILE I<3`), and wrong branches on negative constants.
