@@ -66,6 +66,9 @@ All notable changes to exBASIC are documented here.
   faster. Copying `TEXT`, `RIGHT$`, `MID$` and `LTRIM$` are also faster.
 - `LONG` uses 10 bytes of page zero, below $CB, and, without floating point,
   $0500 to $057D.
+- Only the functions used of a module are linked. The variables that a module uses
+  without a declaration no longer clash with the ones of the program. Modules
+  compiled with the previous version must be compiled again.
 - New target `atari-cart16`, for 16 KB cartridges.
 - A channel that is not 0 to 7 is an error in the compiler, or gives the status
   134. `PRINT #8` could crash the computer and `#16` was the screen.

@@ -346,6 +346,40 @@ def test_big_cartridge(root):
     build(root, "-t:atari-cart", "-native:hot", "prog.bas", "data.asm", fails="'ROM'")
 
 
+def test_module_parts(root):
+    """Only the functions used are linked, and the names that are not declared
+    in the module are not the ones of the program"""
+    big = "".join(f'  PRINT "UNUSED {i} LINE OF TEXT"\n' for i in range(40))
+    (root / "Low.bas").write_text(
+        "MODULE Low\nDIM Total AS WORD\n"
+        "PUBLIC FUNC Add(N AS WORD) AS WORD\n  Total = Total + N\n  RETURN Total\nENDFUNC\n"
+        "PUBLIC FUNC Big()\n" + big + "ENDFUNC\nENDMODULE\n")
+    (root / "High.bas").write_text(
+        "MODULE High\nIMPORT Low\n"
+        "FUNC Helper(B AS WORD) AS WORD\n  DATA T() BYTE = 1, 2, 3\n"
+        "  FOR I = 0 TO 2 : B = B + T(I) : NEXT\n  RETURN Low.Add(B)\nENDFUNC\n"
+        "PUBLIC FUNC Sum(N AS WORD) AS WORD\n  S$ = \"eb_var_I\" : PRINT S$\n"
+        "  RETURN Helper(N)\nENDFUNC\n"
+        "PUBLIC FUNC Other()\n" + big + "ENDFUNC\nENDMODULE\n")
+    (root / "main.bas").write_text(
+        'IMPORT High\nI = 7\nT = 8\nS$ = "MAIN"\nPRINT High.Sum(4)\nPRINT High.Sum(5)\n'
+        "PRINT I; T; S$\n")
+    build(root, "-module", "Low.bas")
+    build(root, "-module", "High.bas")
+    assert names(root) == sorted(f"{n}.{e}" for n in ("High", "Low") for e in
+                                 ("bas", "exi", "o")) + ["main.bas"], names(root)
+    for mode in ((), ("-no-native",), ("-n",)):
+        build(root, "-g", *mode, "main.bas")
+        assert b"UNUSED" not in (root / "main.xex").read_bytes()
+        assert output(root, "main.xex") == ["eb_var_I", "10", "eb_var_I", "21", "78MAIN"], mode
+    text = (root / "High.exi").read_text()
+    (root / "High.exi").write_text(text.replace('"compiler_abi": 2', '"compiler_abi": 1'))
+    build(root, "main.bas", fails="compile the module again")
+    # The assembly kept is the complete module
+    build(root, "-module", "-keep", "Low.bas")
+    assert "UNUSED 39" in (root / "Low.asm").read_text("latin1")
+
+
 def test_unused_strings(root):
     """No hidden strings for a "+" that is not of strings"""
     (root / "prog.bas").write_text('A$ = "AB"\nPRINT LEN(A$) + 1\n')

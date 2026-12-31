@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 128 DONE, 7 TODO.
+Work on branch `updates-implementation`. 129 DONE, 1 REJECTED, 5 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -64,7 +64,7 @@ Work on branch `updates-implementation`. 128 DONE, 7 TODO.
 | BUG-51 | DONE | dbc2126 | FP_CMP compares the bytes, no subtraction. The ROM of Altirra gave the right result before, so the failure was not reproduced; test fix-fp-compare |
 | BUG-52 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-53 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
-| BUG-54 | DONE |  | io-bad-channel, err-channel: constants over 7 are a compile error, others give the status 134 |
+| BUG-54 | DONE | 9bfde47 | io-bad-channel, err-channel: constants over 7 are a compile error, others give the status 134 |
 | BUG-55 | DONE | bd91315 | SP saved first; loader and allocator use the same limit; memerror |
 | BUG-56 | DONE | bd91315 | mem-run-common.bas, fails before |
 | BUG-57 | DONE | bd91315 | mem-run-common.bas, fails before |
@@ -89,17 +89,17 @@ Work on branch `updates-implementation`. 128 DONE, 7 TODO.
 | INC-10 | DONE |  | land.asm, lor.asm and their native branches removed; coverage 120/120 |
 | INC-11 | DONE |  | EXE_DUP and the disabled block of MUL6 removed |
 | INC-12 | DONE |  | src/stack.inc defines the stacks, with asserts of their limits |
-| INC-13 | DONE |  | err-integer-size: the message suggests 100000L and 100000.0 |
-| INC-14 | DONE |  | target atari-cart16 (16 KB), cli-tests test_big_cartridge; image runs in Altirra as 800 and 800XL. Pages are added if $9FFC would be 0. Banked cartridges are out of scope |
+| INC-13 | DONE | 9bfde47 | err-integer-size: the message suggests 100000L and 100000.0 |
+| INC-14 | DONE | 9bfde47 | target atari-cart16 (16 KB), cli-tests test_big_cartridge; image runs in Altirra as 800 and 800XL. Pages are added if $9FFC would be 0. Banked cartridges are out of scope |
 | INC-15 | DONE | bd91315 | xframe.asm removed |
 | INC-16 | DONE | bd91315 | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
 | INC-17 | DONE | ade0596 | exbtest reads sptr and STACK_ENTRIES from the labels; Exit: error key |
 | INC-18 | DONE | 31dd26f | cli-tests.py recursion estimate |
-| DOC-01 | DONE |  | chapter 16 has the final map: stack $480-$4FF, $500-$57D FP stack or LONG, zero page up to __ZP_LAST__ |
+| DOC-01 | DONE | 9bfde47 | chapter 16 has the final map: stack $480-$4FF, $500-$57D FP stack or LONG, zero page up to __ZP_LAST__ |
 | DOC-02 | DONE | 38d59f1 | table of chapter 20 measured again: 411 and 1163 |
-| DOC-03 | DONE |  | USAGE.md describes -optimize, -memory-report, -memtop, -reserve-top and -run-workspace |
+| DOC-03 | DONE | 9bfde47 | USAGE.md describes -optimize, -memory-report, -memtop, -reserve-top and -run-workspace |
 | DOC-04 | DONE | bd91315 | comment of ldchk.asm |
-| TEST-01 | DONE |  | all the bugs of the list have a test, see their rows |
+| TEST-01 | DONE | 9bfde47 | all the bugs of the list have a test, see their rows |
 | TEST-02 | DONE | e32da48 0637697 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-03 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
@@ -119,8 +119,8 @@ Work on branch `updates-implementation`. 128 DONE, 7 TODO.
 | MEM-12 | DONE |  | high words at $0500-$057D without floating point, not in the cassette buffer (C: uses it) |
 | MEM-13 | DONE |  | work variables in page zero or BSS |
 | MEM-14 | DONE | bd91315 | io_reset shared |
-| MEM-15 | TODO |  |  |
-| MEM-16 | TODO |  |  |
+| MEM-15 | REJECTED |  | measured: 95 bytes run only once (start 42, set_memtop 40 and needed again by GRAPHICS, start_memory 13), less 4 for a file segment: 0.25% of the 37,000 bytes free. The file does not get smaller, and a program could not be started again from DOS without loading it, that works now |
+| MEM-16 | DONE |  | cli-tests test_module_parts: the .o is a library with a part for each function, only the used ones are linked; module names not declared are private |
 | MEM-17 | DONE | bd91315 | no frame for empty FUNCs |
 | CPU-01 | DONE | 38d59f1 | Z=F(X) 1291 to 411 cycles in machine code; frame_ptr in page zero |
 | CPU-02 | DONE | 38d59f1 | Z=F(X) 1921 to 1163 cycles as bytecode; FRAME_LOAD, STORE, POP and DPOKE |

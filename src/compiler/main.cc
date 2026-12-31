@@ -1229,8 +1229,13 @@ int main(int argc, char **argv)
                 auto generated = generated_objects.find(f);
                 args.push_back(generated == generated_objects.end() ? f : generated->second);
             }
-            for(auto &f : comp.module_objects)
-                args.push_back(f);
+            // The modules are libraries that can use each other
+            if(!comp.module_objects.empty())
+            {
+                args.push_back("--start-group");
+                args.insert(args.end(), comp.module_objects.begin(), comp.module_objects.end());
+                args.push_back("--end-group");
+            }
             args.push_back(lib_name);
             auto diagnostic_name = tag.empty() ? std::string() : result.exe + ".link.log";
             auto e = os::prog_exec("ld65", args, diagnostic_name);

@@ -255,6 +255,12 @@ and circular imports. A module may export typed functions, declared native
 functions, and statically sized globals including bounded data. Cross-module
 inlining and dynamic public arrays are not supported.
 
+Only the functions that the program uses, and the ones that they call, are
+linked; the variables of a module are always linked if one of them is used. The
+`.o` file is a library with one object for each function. A variable that the
+module uses without a declaration belongs to the module: the program can have
+another one with the same name.
+
 The arrays of a module need a constant size, as `DIM Table(20)`: they are part
 of the program and `CLR` only clears their elements. A public function without
 a declared result type and with a `RETURN` value returns a `WORD`.

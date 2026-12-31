@@ -729,8 +729,9 @@ static std::string read_interface(const std::string &name, module_info &info)
         return "can't open module interface '" + name + "'";
     std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if(json.find("\"schema_version\": 1") == std::string::npos ||
-       json.find("\"compiler_abi\": 1") == std::string::npos)
-        return "module interface '" + name + "' has an unsupported schema or ABI";
+       json.find("\"compiler_abi\": 2") == std::string::npos)
+        return "module interface '" + name + "' is from another version of the compiler, compile "
+               "the module again";
     info.name = json_string_field(json, "module");
     info.target = json_string_field(json, "target");
     info.source = json_string_field(json, "source");
@@ -1396,6 +1397,148 @@ static std::string expand_modules(std::vector<src_line> &main_source,
     return std::string();
 }
 
+// Calls the function with each symbol in a line of assembly: not in the strings
+// and comments, and not the local labels ("@name") and commands (".name").
+static void each_symbol(const std::string &line,
+                        const std::function<void(size_t, size_t)> &found)
+{
+    bool in_string = false;
+    for(size_t p = 0; p < line.size();)
+    {
+        char c = line[p];
+        if(c == '"')
+            in_string = !in_string;
+        else if(c == ';' && !in_string)
+            return;
+        else if(!in_string && (std::isalnum((unsigned char)c) || c == '_' || c == '@' || c == '.'))
+        {
+            size_t start = p;
+            while(p < line.size() && (std::isalnum((unsigned char)line[p]) ||
+                                      line[p] == '_' || line[p] == '@' || line[p] == '.'))
+                p++;
+            if(std::isalpha((unsigned char)c) || c == '_')
+                found(start, p - start);
+            continue;
+        }
+        p++;
+    }
+}
+
+// Divides the assembly of a module in parts, selected with the symbol EXB_PART:
+// one with the variables and one for each function (or more than one, if they
+// share code).  The linker adds to the program only the parts used.  Returns
+// the number of parts.
+static int divide_module(std::string &assembly, const std::string &name)
+{
+    std::vector<std::string> lines;
+    std::istringstream in(assembly);
+    for(std::string line; std::getline(in, line);)
+        lines.push_back(line);
+
+    // Names of the module that the program can't see: the variables that are not
+    // declared and the DATA.  Adds the module to the name, the program can have
+    // another one with the same name.
+    const std::string prefix = to_upper(name) + "0", exported = "\t.export\t";
+    std::map<std::string, std::string> renamed;
+    std::set<std::string> symbols;
+    for(auto &line : lines)
+    {
+        if(line.compare(0, 9, "\t.export ") == 0)
+            line[8] = '\t';
+        if(line.compare(0, exported.size(), exported) != 0)
+            continue;
+        auto symbol = line.substr(exported.size());
+        auto start = symbol.compare(0, 3, "eb_") ? 0 : symbol.find('_', 3) + 1;
+        if(start && symbol.compare(start, prefix.size(), prefix))
+        {
+            auto changed = symbol;
+            changed.insert(start, prefix);
+            renamed[symbol] = changed;
+            symbols.insert(changed);
+        }
+        else
+            symbols.insert(symbol);
+    }
+    for(auto &line : lines)
+    {
+        std::string changed;
+        size_t last = 0;
+        each_symbol(line, [&](size_t start, size_t length) {
+            auto it = renamed.find(line.substr(start, length));
+            if(it == renamed.end())
+                return;
+            changed += line.substr(last, start - last) + it->second;
+            last = start + length;
+        });
+        line = changed + line.substr(last);
+    }
+
+    // The header is common to all, also the names of other modules.  Next are the
+    // variables and then the code.
+    auto header_end = std::find(lines.begin(), lines.end(), "; Variables");
+    auto code_start = std::find(header_end, lines.end(), "; Bytecode");
+    std::vector<std::vector<std::string>> blocks(1);
+    header_end = std::stable_partition(header_end, code_start, [](const std::string &line) {
+        return line.compare(0, 9, "\t.import\t") == 0;
+    });
+    blocks[0].assign(header_end, code_start);
+    std::map<std::string, size_t> owner;
+    for(auto it = code_start; it != lines.end(); ++it)
+    {
+        auto next = it + 1;
+        if(next != lines.end() && it->compare(0, 10, "\t.segment ") == 0 &&
+           next->compare(0, exported.size() + 7, exported + "eb_lbl_") == 0 &&
+           it->find("\"DATA\"") == std::string::npos)
+            blocks.emplace_back();
+        blocks.back().push_back(*it);
+        auto label = it->find(':');
+        if(label && label != std::string::npos &&
+           (std::isalpha((unsigned char)(*it)[0]) || (*it)[0] == '_'))
+            owner[it->substr(0, label)] = blocks.size() - 1;
+    }
+    // Join the blocks that use the internal labels of other ones
+    std::vector<size_t> part(blocks.size());
+    for(size_t i = 0; i < part.size(); i++)
+        part[i] = i;
+    for(size_t i = 0; i < blocks.size(); i++)
+        for(const auto &line : blocks[i])
+            each_symbol(line, [&](size_t start, size_t length) {
+                auto symbol = line.substr(start, length);
+                auto it = owner.find(symbol);
+                if(it == owner.end() || symbols.count(symbol) || part[it->second] == part[i])
+                    return;
+                auto from = std::max(part[i], part[it->second]),
+                     to = std::min(part[i], part[it->second]);
+                std::replace(part.begin(), part.end(), from, to);
+            });
+
+    std::ostringstream out;
+    for(auto it = lines.begin(); it != header_end; ++it)
+        out << *it << "\n";
+    for(const auto &symbol : symbols)
+        out << "\t.global\t" << symbol << "\n";
+    out << "; Each part is one object of the module, without EXB_PART writes all\n"
+           ".ifndef EXB_PART\n"
+           "EXB_PART = 0\n"
+           ".endif\n";
+    int parts = 0;
+    for(size_t i = 0; i < blocks.size(); i++)
+    {
+        if(part[i] != i)
+            continue;
+        parts++;
+        out << ".if EXB_PART = 0 .or EXB_PART = " << parts << "\n";
+        for(size_t j = i; j < blocks.size(); j++)
+            if(part[j] == i)
+                for(const auto &line : blocks[j])
+                    if(line.compare(0, exported.size(), exported) != 0)
+                        out << line << "\n";
+        out << ".endif\n";
+    }
+    assembly = out.str();
+    return parts;
+}
+
 int compiler::compile_module(std::string input_filename, std::string object_filename,
                              std::string interface_filename, const syntax::sm_list &sl,
                              bool keep_asm, const std::vector<std::string> &asm_opts,
@@ -1463,15 +1606,45 @@ int compiler::compile_module(std::string input_filename, std::string object_file
         return compile_status;
     }
 
-    std::vector<std::string> args{"ca65", "-I", os::compiler_path("asminc"),
-                                  "-o", object_filename};
-    if(asm_listing)
-        args.insert(args.end(), {"-l", os::add_extension(object_filename, ".lst")});
-    args.insert(args.end(), asm_opts.begin(), asm_opts.end());
-    args.push_back(asm_name);
-    auto asm_status = os::prog_exec("ca65", args);
+    std::ifstream asm_file(asm_name, std::ios::binary);
+    std::string assembly((std::istreambuf_iterator<char>(asm_file)),
+                         std::istreambuf_iterator<char>());
+    asm_file.close();
+    assembly.erase(std::remove(assembly.begin(), assembly.end(), '\r'), assembly.end());
+    int parts = divide_module(assembly, info.name);
+    std::ofstream divided(asm_name);
+    divided << assembly;
+    divided.close();
+    if(!divided)
+        return show_error("can't write module assembly '" + asm_name + "'");
+
+    // The object is a library with the parts of the module
+    std::vector<std::string> archive{"ar65", "a", object_filename}, part_names;
+    int asm_status = 0;
+    for(int part = asm_listing ? 0 : 1; !asm_status && part <= parts; part++)
+    {
+        auto part_name = object_filename + ".part" + std::to_string(part);
+        std::vector<std::string> args{"ca65", "-I", os::compiler_path("asminc"),
+                                      "-D", "EXB_PART=" + std::to_string(part), "-o", part_name};
+        if(!part)
+            args.insert(args.end(), {"-l", os::add_extension(object_filename, ".lst")});
+        else
+            archive.push_back(part_name);
+        args.insert(args.end(), asm_opts.begin(), asm_opts.end());
+        args.push_back(asm_name);
+        part_names.push_back(part_name);
+        asm_status = os::prog_exec("ca65", args);
+    }
+    if(!asm_status)
+    {
+        // The library manager adds to the library that exists
+        os::remove_file(object_filename);
+        asm_status = os::prog_exec("ar65", archive);
+    }
     if(!keep_asm)
         os::remove_file(asm_name);
+    for(const auto &part_name : part_names)
+        os::remove_file(part_name);
     if(asm_status)
         return show_error("unable to assemble module object '" + object_filename + "'");
     auto object_hash = file_hash(object_filename);
@@ -1480,7 +1653,7 @@ int compiler::compile_module(std::string input_filename, std::string object_file
     std::ofstream out(interface_filename);
     if(!out)
         return show_error("can't open module interface '" + interface_filename + "'");
-    out << "{\n  \"schema_version\": 1,\n  \"compiler_abi\": 1,\n"
+    out << "{\n  \"schema_version\": 1,\n  \"compiler_abi\": 2,\n"
            "  \"native_abi_version\": 1,\n"
            "  \"module\": " << json_quote(info.name) << ",\n"
            "  \"target\": " << json_quote(module_target) << ",\n"
