@@ -628,9 +628,8 @@ static int compile_driver(const char *basname, const char *outname)
     int e = -1;
 
     unlink(outname);
-    if (asprintf(&cmd, "%s" PATH_SEP "exbasic " EB_PATHS " " EB_TARGET " %s %s -o %s %s %s",
-                 eb_driver_path, compiler_options, extra_options, outname, basname,
-                 linker_objects) < 0)
+    if (asprintf(&cmd, "%s" PATH_SEP "exbasic " EB_PATHS " " EB_TARGET " %s %s -o %s %s",
+                 eb_driver_path, compiler_options, extra_options, outname, basname) < 0)
     {
         fprintf(stderr, "%s: memory error.\n", basname);
         goto xit;

@@ -27,14 +27,13 @@ expect_failure "targets 'atari'" \
     "$compiler" -t:atari-cart -module-path:build/modules \
     -o build/modules/mismatch.rom testsuite/modules/use_math.bas
 
-cp build/modules/Math.o build/modules/Math.o.saved
-trap 'test ! -f build/modules/Math.o.saved || mv -f build/modules/Math.o.saved build/modules/Math.o' EXIT
-printf x >>build/modules/Math.o
+# Damage a copy: other tests can be linking build/modules/Math.o right now.
+mkdir -p build/modules/stale
+cp build/modules/Math.exi build/modules/Math.o build/modules/stale/
+printf x >>build/modules/stale/Math.o
 expect_failure "does not match its interface" \
-    "$compiler" -t:atari -module-path:build/modules \
-    -o build/modules/stale.xex testsuite/modules/use_math.bas
-mv -f build/modules/Math.o.saved build/modules/Math.o
-trap - EXIT
+    "$compiler" -t:atari -module-path:build/modules/stale \
+    -o build/modules/stale/use_math.xex testsuite/modules/use_math.bas
 
 # A compiled interface/object pair is sufficient: the importing build must not
 # depend on the module source remaining available.

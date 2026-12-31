@@ -63,7 +63,7 @@ the header are comments.  Recognised keys:
 | `Exists:`       | Filename that must exist after the run.                        |
 | `Check <file>:` | Section with expected content of a file written during the run.|
 | `Options:`      | Extra compiler options, for example `-native:all`.             |
-| `Objects:`      | Extra target object files passed to the linker, used by separately compiled module tests. |
+| `Objects:`      | Extra target object files passed to the linker, used by separately compiled module tests. The full build does not use it: the compiler links imported modules itself. |
 | `Program:`      | Extra BASIC source (relative to `tests/`) compiled to the `D:` disk before the run, as `<NAME>.XEX`, so the test can load it with `RUN`. May be repeated. |
 
 ### Test modifiers (`Test:`)
@@ -128,6 +128,21 @@ Debugging
 
 Set `EXBTEST_DEBUG=1` before running `make test` or `build/bin/exbtest` to log
 the CIO and device activity of the simulated programs.
+
+
+Random programs
+---------------
+
+`testsuite/fuzz-tests.py` generates programs with integer, `LONG`, `UWORD` and
+string expressions, loops, and private strings in a `FUNC`.  It compiles each
+one in several modes and compares the output with a model of the program in
+Python, or with the unoptimized bytecode.  `make test` runs a few programs with
+fixed seeds; use more after changing the optimizer, the parser or the runtime:
+
+    python testsuite/fuzz-tests.py --first 1000 --count 200 \
+        build/compiler build/bin/exbprof
+
+A failure shows the seed, the compiler mode and the program.
 
 
 Peephole optimizer coverage
