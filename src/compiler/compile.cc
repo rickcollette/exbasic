@@ -577,6 +577,71 @@ static std::string read_source(const std::string &fname, std::vector<src_line> &
     return std::string();
 }
 
+// Calls the function with each symbol in a line of assembly: not in the strings
+// and comments, and not the local labels ("@name") and commands (".name").
+static void each_symbol(const std::string &line,
+                        const std::function<void(size_t, size_t)> &found)
+{
+    bool in_string = false;
+    for(size_t p = 0; p < line.size();)
+    {
+        char c = line[p];
+        if(c == '"')
+            in_string = !in_string;
+        else if(c == ';' && !in_string)
+            return;
+        else if(!in_string && (std::isalnum((unsigned char)c) || c == '_' || c == '@' || c == '.'))
+        {
+            size_t start = p;
+            while(p < line.size() && (std::isalnum((unsigned char)line[p]) ||
+                                      line[p] == '_' || line[p] == '@' || line[p] == '.'))
+                p++;
+            if(std::isalpha((unsigned char)c) || c == '_')
+                found(start, p - start);
+            continue;
+        }
+        p++;
+    }
+}
+
+// Returns true if the USR at that position calls a routine of the runtime that
+// keeps the variables (like SOUND without parameters)
+static bool calls_runtime(const std::vector<codew> &code, size_t i)
+{
+    if(i < 3 || !code[i - 1].is_tok("TOK_USR_ADDR") || !code[i - 3].is_tok("TOK_NUM") ||
+       !code[i - 2].is_sword())
+        return false;
+    auto name = code[i - 2].get_str();
+    return name.compare(0, 3, "eb_") && name.compare(0, 6, "CLEAR_");
+}
+
+// Selects the variables that the machine code uses the most, to place them in
+// page zero: each use is one byte and one cycle less.
+static std::set<std::string> select_zero_page(std::vector<codew> &code,
+                                              const std::set<std::string> &variables, int count)
+{
+    std::map<std::string, int> uses;
+    for(auto &c : code)
+    {
+        if(!c.is_asm())
+            continue;
+        auto line = c.to_asm();
+        each_symbol(line, [&](size_t start, size_t length) {
+            auto symbol = line.substr(start, length);
+            if(start && line[start - 1] != '<' && line[start - 1] != '>' && variables.count(symbol))
+                uses[symbol]--;
+        });
+    }
+    std::vector<std::pair<int, std::string>> order;
+    for(const auto &use : uses)
+        order.emplace_back(use.second, use.first);
+    std::sort(order.begin(), order.end());
+    std::set<std::string> result;
+    for(int i = 0; i < count && i < int(order.size()); i++)
+        result.insert(order[i].second);
+    return result;
+}
+
 // BASIC module interfaces are deliberately small, versioned JSON files.  The
 // compiler still parses the original source when importing a module so all
 // optimizers see one typed program, while the sibling object is hash-checked
@@ -1397,33 +1462,6 @@ static std::string expand_modules(std::vector<src_line> &main_source,
     return std::string();
 }
 
-// Calls the function with each symbol in a line of assembly: not in the strings
-// and comments, and not the local labels ("@name") and commands (".name").
-static void each_symbol(const std::string &line,
-                        const std::function<void(size_t, size_t)> &found)
-{
-    bool in_string = false;
-    for(size_t p = 0; p < line.size();)
-    {
-        char c = line[p];
-        if(c == '"')
-            in_string = !in_string;
-        else if(c == ';' && !in_string)
-            return;
-        else if(!in_string && (std::isalnum((unsigned char)c) || c == '_' || c == '@' || c == '.'))
-        {
-            size_t start = p;
-            while(p < line.size() && (std::isalnum((unsigned char)line[p]) ||
-                                      line[p] == '_' || line[p] == '@' || line[p] == '.'))
-                p++;
-            if(std::isalpha((unsigned char)c) || c == '_')
-                found(start, p - start);
-            continue;
-        }
-        p++;
-    }
-}
-
 // Divides the assembly of a module in parts, selected with the symbol EXB_PART:
 // one with the variables and one for each function (or more than one, if they
 // share code).  The linker adds to the program only the parts used.  Returns
@@ -1979,6 +2017,26 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     std::set<std::string> native_helpers;
     bool native_code = native && optimize && do_native(s.full_code(), native_helpers, native_all, native_lean);
 
+    // The programs with their own machine code can use the free page zero, and
+    // CLR does not clear it (both use USR).  COMMON variables stay in their place.
+    zero_page_used = 0;
+    std::set<std::string> zero_page;
+    bool can_use_zero_page = native_code && zero_page_vars > 0 && !module_object_mode &&
+                             module_objects.empty() && !s.has_common;
+    const auto &full_code = s.full_code();
+    for(size_t i = 0; i < full_code.size(); i++)
+        if(full_code[i].is_tok("TOK_USR_CALL") && !calls_runtime(full_code, i))
+            can_use_zero_page = false;
+    if(can_use_zero_page)
+    {
+        std::set<std::string> variables;
+        for(const auto &v : s.vars)
+            if(!s.bounded_buffers.count(v.first) && get_vt_size(VarType(v.second & 0xFF)) == 2)
+                variables.insert(var_symbol(v.first));
+        zero_page = select_zero_page(s.full_code(), variables, zero_page_vars);
+        zero_page_used = zero_page.size();
+    }
+
     // Output all global symbols
     ofile << "; Imported symbols\n";
     for(auto &c : globals)
@@ -2313,6 +2371,13 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                   << "\t.segment \"DATA\"\n\t.export " << variable << "\n"
                   << variable << ":\t.word " << variable << "_array\t; "
                   << get_vt_name(vtype) << " variable\n\t.segment \"HEAPA\"\n";
+            continue;
+        }
+        if(zero_page.count(var_symbol(v.second)))
+        {
+            ofile << "\t.segment \"ZEROPAGE\": zeropage\n\t.exportzp " << var_symbol(v.second)
+                  << "\n" << var_symbol(v.second) << ":\t.res 2\t; " << get_vt_name(vtype)
+                  << " variable\n\t.segment \"HEAPA\"\n";
             continue;
         }
         ofile << "\t.export " << var_symbol(v.second) << "\n"

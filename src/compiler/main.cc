@@ -1150,7 +1150,7 @@ int main(int argc, char **argv)
     // Compile, assemble and link into candidate-specific artifacts. Generated
     // BASIC assembly, objects, listings, maps, labels, debug data and binaries
     // never overwrite another candidate's files.
-    auto build = [&](const std::string &tag = std::string()) -> build_artifacts {
+    auto build_once = [&](const std::string &tag) -> build_artifacts {
         build_artifacts result;
         result.exe = tagged_name(exe_name, tag);
         result.map = tagged_name(metrics_map_name, tag);
@@ -1284,6 +1284,39 @@ int main(int argc, char **argv)
             }
         }
         return result;
+    };
+    // The most used variables go to the free page zero.  The space depends on the
+    // runtime linked, so it is known after linking: starts with the value of the
+    // last candidate and builds again if it was not right.
+    int zero_page_vars = 0;
+    const bool use_zero_page = !one_step && link_files.size() == 1 && bas_files.size() == 1;
+    auto build = [&](const std::string &tag = std::string()) -> build_artifacts {
+        comp.zero_page_vars = use_zero_page ? zero_page_vars : 0;
+        for(int tries = 0;; tries++)
+        {
+            auto result = build_once(tag);
+            const int used = comp.zero_page_used;
+            if(!use_zero_page || !comp.native || !comp.optimize || result.status == 1)
+                return result;
+            if(result.status)
+            {
+                if(!used || (!tag.empty() && result.diagnostic.find("'ZP'") == std::string::npos))
+                    return result;
+                comp.zero_page_vars = 0;
+                continue;
+            }
+            auto labels = read_label_file(result.label);
+            auto last = labels.find("__ZP_LAST__");
+            if(last == labels.end())
+                return result;
+            // $CB and up are for the machine code of the user
+            const int bytes = 2 * used + 0xCB - int(last->second);
+            const int room = std::max(0, bytes / 2);
+            const bool more = room > used && used == comp.zero_page_vars;
+            if(room >= used && (!more || tries > 2))
+                return result;
+            zero_page_vars = comp.zero_page_vars = tries > 2 ? 0 : room;
+        }
     };
     auto select_artifacts = [&](const build_artifacts &artifacts) {
         for(const auto &file : artifacts.selected_files)

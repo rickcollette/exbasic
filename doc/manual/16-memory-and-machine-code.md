@@ -819,7 +819,13 @@ The zero page ($0000 to $00FF) is the fastest memory of the 6502.
 | $D4 to $FF      | The OS floating point routines                                   |
 
 `__ZP_LAST__` is in the label file; it is usually between $AB and $C2 (`LONG` uses 10 bytes).
-The bytes from there to $D3 are free, for example $CB to $D1, the area
+The compiler places there, up to $CA, the variables that the machine code uses
+the most, so the program is smaller and faster.  It does not do it if the program
+has `USR`, `CLR`, `COMMON`, modules or assembly files, or with `-no-native` or `-n`.
+A program that uses other fixed addresses, with `POKE` or in a DLI, must use $CB
+to $D3.
+
+The bytes from `__ZP_LAST__` to $D3 are free, for example $CB to $D1, the area
 that Atari BASIC also leaves free.  In an assembly module, reserve zero
 page with `.zeropage` and `.res` instead of choosing fixed addresses: the
 linker then places it after the exBASIC variables (up to $D3).

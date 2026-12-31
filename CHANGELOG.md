@@ -66,6 +66,8 @@ All notable changes to exBASIC are documented here.
   faster. Copying `TEXT`, `RIGHT$`, `MID$` and `LTRIM$` are also faster.
 - `LONG` uses 10 bytes of page zero, below $CB, and, without floating point,
   $0500 to $057D.
+- The most used variables are in the free page zero, below `$CB`: programs with
+  machine code are from 1% to 6% smaller and up to 8% faster.
 - Only the functions used of a module are linked. The variables that a module uses
   without a declaration no longer clash with the ones of the program. Modules
   compiled with the previous version must be compiled again.

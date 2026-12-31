@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 129 DONE, 1 REJECTED, 5 TODO.
+Work on branch `updates-implementation`. 130 DONE, 1 REJECTED, 4 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -119,8 +119,8 @@ Work on branch `updates-implementation`. 129 DONE, 1 REJECTED, 5 TODO.
 | MEM-12 | DONE |  | high words at $0500-$057D without floating point, not in the cassette buffer (C: uses it) |
 | MEM-13 | DONE |  | work variables in page zero or BSS |
 | MEM-14 | DONE | bd91315 | io_reset shared |
-| MEM-15 | REJECTED |  | measured: 95 bytes run only once (start 42, set_memtop 40 and needed again by GRAPHICS, start_memory 13), less 4 for a file segment: 0.25% of the 37,000 bytes free. The file does not get smaller, and a program could not be started again from DOS without loading it, that works now |
-| MEM-16 | DONE |  | cli-tests test_module_parts: the .o is a library with a part for each function, only the used ones are linked; module names not declared are private |
+| MEM-15 | REJECTED | 511ab62 | measured: 95 bytes run only once (start 42, set_memtop 40 and needed again by GRAPHICS, start_memory 13), less 4 for a file segment: 0.25% of the 37,000 bytes free. The file does not get smaller, and a program could not be started again from DOS without loading it, that works now |
+| MEM-16 | DONE | 511ab62 | cli-tests test_module_parts: the .o is a library with a part for each function, only the used ones are linked; module names not declared are private |
 | MEM-17 | DONE | bd91315 | no frame for empty FUNCs |
 | CPU-01 | DONE | 38d59f1 | Z=F(X) 1291 to 411 cycles in machine code; frame_ptr in page zero |
 | CPU-02 | DONE | 38d59f1 | Z=F(X) 1921 to 1163 cycles as bytecode; FRAME_LOAD, STORE, POP and DPOKE |
@@ -143,7 +143,7 @@ Work on branch `updates-implementation`. 129 DONE, 1 REJECTED, 5 TODO.
 | CPU-19 | DONE |  | IF X<0: 61 to 54 cycles |
 | CPU-20 | DONE |  | test program of nested loops 1666325 to 587780 cycles with the group; no pushes, 13 bytes per NEXT |
 | CPU-21 | DONE | ade0596 | 10 bytes, highest use $C1; $CB-$D1 still free |
-| CPU-22 | TODO |  |  |
+| CPU-22 | DONE |  | sieve 27.1M to 24.7M cycles and 1486 to 1435 bytes, pi 3783 to 3649 bytes, nested loops 575k to 538k cycles; cli-tests test_zero_page_variables |
 | CPU-23 | DONE | dbc2126 | 1103 to 770 cycles per comparison, 37 bytes more |
 | CPU-24 | DONE | 38d59f1 | test func-local-reset |
 

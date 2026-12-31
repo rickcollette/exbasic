@@ -139,6 +139,9 @@ class compiler
     bool native_all;
     // Leaves in bytecode the loops where machine code saves little time
     bool native_lean;
+    // Number of variables that can be placed in the free page zero, and the
+    // number placed in the last program compiled
+    int zero_page_vars = 0, zero_page_used = 0;
     bool show_stats;
     bool show_text;
     unsigned short_text;

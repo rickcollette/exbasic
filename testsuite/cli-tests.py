@@ -380,6 +380,36 @@ def test_module_parts(root):
     assert "UNUSED 39" in (root / "Low.asm").read_text("latin1")
 
 
+def test_zero_page_variables(root):
+    """The most used variables are in page zero, below $CB, unless the program
+    has machine code, CLR or COMMON, and give the same results"""
+    names = [f"V{i}" for i in range(20)]
+    body = ("FOR I = 1 TO 200\n" + "".join(f"  {n} = {n} + I + {k}\n" for k, n in enumerate(names))
+            + "NEXT\nTotal = 0\n" + "".join(f"Total = Total + {n}\n" for n in names)
+            + "PRINT Total\nDIM L AS LONG\nL = Total\nPRINT L\n")
+
+    def in_page_zero(program, *mode):
+        (root / "prog.bas").write_text(program)
+        build(root, "-g", *mode, "prog.bas")
+        symbols = {}
+        for line in (root / "prog.lbl").read_text().splitlines():
+            _, address, name = line.split()
+            symbols[name[1:]] = int(address, 16)
+        assert symbols["__ZP_LAST__"] <= 0xCB, symbols["__ZP_LAST__"]
+        return sum(name.startswith("eb_var_") and address < 256
+                   for name, address in symbols.items()), output(root, "prog.xex")
+
+    count, expected = in_page_zero(body, "-no-native")
+    assert count == 0
+    for mode in ((), ("-native:hot",), ("-native:all",), ("-optimize:size",)):
+        count, text = in_page_zero(body, *mode)
+        assert text == expected, (mode, text, expected)
+        assert count >= 4 or mode == ("-optimize:size",), (mode, count)
+    for extra in ("CLR\n", "DATA M() BYTE = $60, 0\nX = USR(ADR(M))\n", "COMMON V1\n"):
+        count, text = in_page_zero(extra + body, "-native:all")
+        assert count == 0 and text == expected, (extra, count, text)
+
+
 def test_unused_strings(root):
     """No hidden strings for a "+" that is not of strings"""
     (root / "prog.bas").write_text('A$ = "AB"\nPRINT LEN(A$) + 1\n')
