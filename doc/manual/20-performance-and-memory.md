@@ -234,8 +234,8 @@ machine code does not need the interpreter routines of the instructions
 it replaces, so in a small program where most of the code is in loops,
 all machine code can be the smallest form.
 
-Use `-optimize:size` for the default linked-size ranking,
-`-optimize:speed` for speed-ranked automatic candidates, or
+Use `-optimize:size` to include the builds without machine code, that are
+smaller and slower, in the same ranking, `-optimize:speed` for speed-ranked automatic candidates, or
 `-optimize:headroom` when preserving runtime memory is the priority.
 Successful builds print a candidate table with linked size and available
 headroom; rejected candidates do not print their raw linker overflow errors.

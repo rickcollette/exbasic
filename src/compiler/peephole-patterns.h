@@ -24,6 +24,7 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -388,6 +389,44 @@ class peep_builder
                 out.push_back((*code)[i]);
         else
             out.push_back((*code)[c.index]);
+    }
+    // True if the span is a complete integer value: it does not use AX or the
+    // values of the stack from before, and it has no other effects.
+    bool value_span(const peep_match &m, const std::string &name) const
+    {
+        static const std::set<std::string> loads = {
+            "TOK_VAR_LOAD", "TOK_VAR_ADDR", "TOK_NUM", "TOK_BYTE", "TOK_BYTE_PEEK"};
+        static const std::set<std::string> unary = {
+            "TOK_PEEK", "TOK_DPEEK", "TOK_NEG",     "TOK_USHL",
+            "TOK_SHL8", "TOK_ABS",   "TOK_ADD_VAR", "TOK_COMP_0", "TOK_L_NOT"};
+        static const std::set<std::string> binary = {
+            "TOK_ADD",    "TOK_SUB",      "TOK_DIV", "TOK_MOD", "TOK_BIT_AND",
+            "TOK_BIT_OR", "TOK_BIT_EXOR", "TOK_EQ",  "TOK_NEQ", "TOK_LT", "TOK_GT"};
+        auto &span = m.caps.at(name);
+        if(span.type != peep_match::cap_span)
+            return false;
+        int depth = 0;
+        for(size_t i = span.index; i < span.end; ++i)
+        {
+            auto &c = (*code)[i];
+            if(c.is_label() || (i == span.index && !c.is_tok()))
+                return false;
+            if(!c.is_tok())
+                continue;
+            auto t = c.get_tok();
+            if(i == span.index && !loads.count(t))
+                return false;
+            if(t == "TOK_PUSH")
+                depth++;
+            else if(binary.count(t))
+            {
+                if(--depth < 0)
+                    return false;
+            }
+            else if(!loads.count(t) && !unary.count(t))
+                return false;
+        }
+        return depth == 0;
     }
     bool valid_span(const peep_match &m, const std::string &name) const
     {

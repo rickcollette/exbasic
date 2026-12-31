@@ -697,7 +697,7 @@ int main(int argc, char **argv)
     bool keep_temps = false, do_listing = false, emit_debug = false, module_mode = false;
     bool memory_report = false;
     std::string memory_report_file;
-    std::string optimize_policy = "size";
+    std::string optimize_policy; // empty: size, only of the builds with machine code
     std::string target_name = "default";
     std::string cfg_file_def;
     std::string listing_ext = ".list";
@@ -1289,20 +1289,24 @@ int main(int argc, char **argv)
     {
         struct cand
         {
-            bool all, lean, ext;
+            bool all, lean, ext, native;
         };
         std::vector<cand> cands;
         for(bool ext : {true, false})
         {
             if(ext && !comp.extended)
                 continue;
-            cands.push_back({true, false, ext});
-            cands.push_back({false, false, ext});
-            cands.push_back({false, true, ext});
+            cands.push_back({true, false, ext, true});
+            cands.push_back({false, false, ext, true});
+            cands.push_back({false, true, ext, true});
+            // Slower, so only if the program must be as small as possible
+            if(optimize_policy == "size" || optimize_policy == "headroom")
+                cands.push_back({false, false, ext, false});
         }
         auto set = [&](const cand &c) {
             comp.native_all = c.all;
             comp.native_lean = c.lean;
+            comp.native = c.native;
             comp.extended = c.ext;
         };
         std::vector<std::vector<long>> score(cands.size());
@@ -1387,7 +1391,8 @@ int main(int argc, char **argv)
             {
                 if(!linked[i])
                     continue;
-                const char *mode = cands[i].all ? "native-all"
+                const char *mode = !cands[i].native ? "bytecode"
+                                   : cands[i].all ? "native-all"
                                    : cands[i].lean ? "native-lean"
                                                    : "native-hot";
                 std::cerr << "  " << i << ": " << mode
@@ -1408,8 +1413,8 @@ int main(int argc, char **argv)
             {
                 auto &c = cands[best];
                 auto baseline = std::find(linked.begin(), linked.end(), true) - linked.begin();
-                std::cerr << "Using machine code "
-                          << (c.all ? "for all the code" : c.lean ? "only where it saves time"
+                std::cerr << (c.native ? "Using machine code " : "Using only bytecode")
+                          << (!c.native ? "" : c.all ? "for all the code" : c.lean ? "only where it saves time"
                                                                   : "only for the code that runs often")
                           << (c.ext || !cands[0].ext ? "" : ", without extended instructions");
                 if(!tgt.optimization_regions().empty() && !score[best].empty() &&
@@ -1421,7 +1426,8 @@ int main(int argc, char **argv)
                 std::cerr << ".\n";
             }
             comp = best_comp;
-            optimizer_choice = cands[best].all ? "native-all"
+            optimizer_choice = !cands[best].native ? "bytecode"
+                               : cands[best].all ? "native-all"
                                : cands[best].lean ? "native-lean"
                                                   : "native-hot";
             if(!cands[best].ext)

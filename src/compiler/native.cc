@@ -135,7 +135,7 @@ class native_gen
             "TOK_INCVAR",      "TOK_DECVAR",      "TOK_JUMP",       "TOK_CJUMP",
             "TOK_CNJUMP",      "TOK_SC_AND",      "TOK_SC_OR",      "TOK_FOR",         "TOK_FOR_NEXT",   "TOK_FOR_NEXT_JUMP",
             "TOK_FOR_EXIT",    "TOK_MUL",         "TOK_DIV",        "TOK_MOD",
-            "TOK_DIVC",        "TOK_MODC",        "TOK_DIV_POW2",   "TOK_CALL",
+            "TOK_DIVC",        "TOK_MODC",        "TOK_DIV_POW2",   "TOK_CALL",       "TOK_MOD_POW2",
             "TOK_UDIV",        "TOK_UMOD",        "TOK_ULT",        "TOK_UGT",
             "TOK_LONG_ZERO",   "TOK_LONG_NUM",    "TOK_LONG_LOAD",  "TOK_LONG_DPEEK",
             "TOK_LONG_STORE",  "TOK_LONG_PUSH",   "TOK_LONG_POP",
@@ -186,6 +186,7 @@ class native_gen
         auto is_w = [&](size_t n) { return op(i, n).is_word() || op(i, n).is_sword(); };
         auto is_d = [&](size_t n) { return op(i, n).is_dword(); };
         if(t == "TOK_BYTE" || t == "TOK_PUSH_BYTE" || t == "TOK_EQ_BYTE" || t == "TOK_DIV_POW2" ||
+           t == "TOK_MOD_POW2" ||
            t == "TOK_POKE_AX_BYTE" || t == "TOK_BYTE_PEEK" || t == "TOK_BYTE_POKE" ||
            t == "TOK_FRAME_LOAD" || t == "TOK_PUSH_FRAME_LOAD" || t == "TOK_FRAME_STORE" ||
            t == "TOK_FRAME_POP" || t == "TOK_FRAME_DPOKE")
@@ -206,6 +207,33 @@ class native_gen
         if(is_jump(t) || t == "TOK_CALL")
             return nops == 1 && op(i, 0).is_sword() && label_item.count(op(i, 0).get_str());
         return nops == 0;
+    }
+
+    // Replaces the constant -1, "1 / NEG" in the bytecode as it is shorter, with
+    // one instruction
+    void join_minus_one()
+    {
+        for(size_t p = 0; p + 1 < code.size(); p++)
+            if((code[p].is_tok("TOK_1") || code[p].is_tok("TOK_PUSH_1")) &&
+               code[p + 1].is_tok("TOK_NEG"))
+            {
+                int line = code[p].linenum();
+                code[p] = codew::ctok(code[p].is_tok("TOK_1") ? "TOK_NUM" : "TOK_PUSH_NUM", line);
+                code[p + 1] = codew::cword(0xFFFF, line);
+            }
+    }
+
+    // And the reverse, in the code that stays as bytecode
+    static void split_minus_one(std::vector<codew> &code)
+    {
+        for(size_t p = 0; p + 1 < code.size(); p++)
+            if((code[p].is_tok("TOK_NUM") || code[p].is_tok("TOK_PUSH_NUM")) &&
+               code[p + 1].is_word() && (code[p + 1].get_val() & 0xFFFF) == 0xFFFF)
+            {
+                int line = code[p].linenum();
+                code[p] = codew::ctok(code[p].is_tok("TOK_NUM") ? "TOK_1" : "TOK_PUSH_1", line);
+                code[p + 1] = codew::ctok("TOK_NEG", line);
+            }
     }
 
     // Splits the code into instructions and labels
@@ -277,6 +305,9 @@ class native_gen
     };
     std::vector<loop_info> loops;
     std::vector<double> weight; // estimated executions of each item
+    double wmax = 0;            // the highest of them
+    bool share_exits = false;   // use nat_exit
+    bool share_calls = false;   // use nat_call
     static constexpr double guess_trips = 16;     // a loop of unknown length
     static constexpr double endless_trips = 1000; // DO / LOOP without exit
 
@@ -512,7 +543,7 @@ class native_gen
                 break;
             mult = m;
         }
-        double wmax = 0;
+        wmax = 0;
         for(size_t i = 0; i < items.size(); i++)
         {
             weight[i] *= mult.count(owner[i]) ? mult[owner[i]] : 0;
@@ -718,6 +749,54 @@ class native_gen
         }
     }
 
+    // Maximum size of the assembled code
+    static int max_size(codew c)
+    {
+        if(c.is_label())
+            return 0;
+        if(!c.is_asm())
+            return c.is_tok() || c.is_byte() || c.is_sbyte() ? 1
+                   : c.is_word() || c.is_sword() || c.is_varn() ? 2 : 260;
+        auto l = c.to_asm();
+        auto p = l.find_first_not_of("\t :");
+        if(p == l.npos || l.back() == ':')
+            return 0;
+        if(l.compare(p, 5, ".byte") == 0)
+            return 1 + int(std::count(l.begin(), l.end(), ','));
+        if(l[p] == '.' || l[p] == ';')
+            return 0;
+        auto arg = l.find('\t', p);
+        if(arg == l.npos)
+            return 1;
+        bool branch = l[p] == 'b' && l.compare(p, 3, "bit") != 0;
+        return branch || l[arg + 1] == '#' || l[arg + 1] == '(' ? 2 : 3;
+    }
+
+    // Uses short forward branches when the target is near: the assembler does
+    // not know the address of a label that is defined later.
+    void short_branches()
+    {
+        const size_t lines = 7; // the lines written by "branch"
+        for(size_t k = 0; k + lines <= out.size(); k++)
+        {
+            if(!out[k].is_asm() || out[k].to_asm().compare(0, 14, "\t.if .defined(") != 0)
+                continue;
+            auto l = out[k].to_asm();
+            auto label = l.substr(14, l.find(')') - 14) + ":";
+            int size = 0;
+            for(size_t j = k + lines; j < out.size() && size <= 127; j++)
+            {
+                if(out[j].is_asm() && out[j].to_asm() == label)
+                {
+                    out[k] = out[k + 1];
+                    out.erase(out.begin() + k + 1, out.begin() + k + lines);
+                    break;
+                }
+                size += max_size(out[j]);
+            }
+        }
+    }
+
     // Next instruction after item i, or items.size()
     size_t next_instr(size_t i)
     {
@@ -861,6 +940,52 @@ class native_gen
             exit_to(target);
             a(":");
         }
+    }
+
+    // The code that is not in the hottest loops, or that is followed by a slow
+    // instruction, can use a subroutine with a few cycles more
+    bool is_cold(size_t i)
+    {
+        return weight[i] * 4 < wmax ||
+               (!items[i].label && !items[i].native && bytecode_cycles(items[i].tok) >= 300);
+    }
+
+    bool native_call(size_t i)
+    {
+        return items[i].native && items[i].tok == "TOK_CALL" && is_cold(i) &&
+               label_native(jump_target(i));
+    }
+
+    // Selects the shared code that is used enough to make the program smaller
+    void count_shared()
+    {
+        int exits = 0, calls = 0;
+        for(size_t i = 1; i < items.size(); i++)
+        {
+            calls += native_call(i);
+            size_t p = i;
+            while(p > 1 && items[p - 1].label)
+                p--;
+            if(!items[i].label && !items[i].native && items[p - 1].native &&
+               items[p - 1].tok != "TOK_JUMP" && items[p - 1].tok != "TOK_RET" && is_cold(i))
+                exits++;
+        }
+        share_exits = exits >= 3;
+        share_calls = calls >= 4;
+    }
+
+    // Continues with the bytecode of item i, that follows the machine code
+    void exit_here(size_t i, const std::string &l)
+    {
+        while(i + 1 < items.size() && items[i].label)
+            i++;
+        if(share_exits && is_cold(i))
+        {
+            a("jsr\tnat_exit");
+            helpers.insert("nat_exit");
+        }
+        else
+            exit_to(l);
     }
 
     void jump_to(const std::string &l)
@@ -1123,7 +1248,7 @@ class native_gen
             "TOK_SHL8",     "TOK_EQ_BYTE",  "TOK_COMP_0",    "TOK_L_NOT",     "TOK_PEEK",
             "TOK_DPEEK",    "TOK_POKE",     "TOK_DPOKE",     "TOK_POKE_AX_BYTE",
             "TOK_BYTE_PEEK", "TOK_BYTE_POKE", "TOK_NUM_POKE", "TOK_INC",       "TOK_DEC",
-            "TOK_INCVAR",   "TOK_DECVAR",   "TOK_DIV_POW2",  "TOK_FRAME_LOAD",
+            "TOK_INCVAR",   "TOK_DECVAR",   "TOK_DIV_POW2",  "TOK_MOD_POW2",  "TOK_FRAME_LOAD",
             "TOK_FRAME_ADDR", "TOK_FRAME_STORE", "TOK_FRAME_DPOKE"};
         int depth = 1;
         for(size_t k = 1; k < 64; k++)
@@ -1460,6 +1585,12 @@ class native_gen
             a("eor\t#$80");
             a(":");
         };
+        // X < 0 and X > -1: the sign
+        if(o.cnst && ((k == C_LT && o.val == 0) || (k == C_GT && o.val == -1)))
+        {
+            a("txa");
+            return {'N', k == C_LT};
+        }
         if(k == C_LT)
         {
             if(o.stack)
@@ -1595,35 +1726,33 @@ class native_gen
         int top = 7;
         while(!(c & (1 << top)))
             top--;
-        // Bytes of code: 6 per shift, 9 per add and 4 to save the value.
-        // Bigger multiplications call nat_mulb.
+        // Bytes of code: 3 per shift, 11 per add, 4 to save the value and 4 for
+        // the high byte in tmp2.  Bigger multiplications call nat_mulb.
         int adds = __builtin_popcount(c) - 1;
-        if(top * 6 + adds * 9 + (adds ? 4 : 0) > 20)
+        if(4 + top * 3 + adds * 11 + (adds ? 4 : 0) > 37)
             return false;
-        if(__builtin_popcount(c) > 1)
+        if(adds)
         {
             a("sta\ttmp1");
             a("stx\ttmp1+1");
         }
+        a("stx\ttmp2");
         for(int b = top - 1; b >= 0; b--)
         {
             a("asl");
-            a("tay");
-            a("txa");
-            a("rol");
-            a("tax");
-            a("tya");
+            a("rol\ttmp2");
             if(c & (1 << b))
             {
                 a("clc");
                 a("adc\ttmp1");
                 a("tay");
-                a("txa");
+                a("lda\ttmp2");
                 a("adc\ttmp1+1");
-                a("tax");
+                a("sta\ttmp2");
                 a("tya");
             }
         }
+        a("ldx\ttmp2");
         return true;
     }
 
@@ -1809,6 +1938,34 @@ class native_gen
         auto tl = label_item.find(target);
         if(tl != label_item.end() && for_simple(f, tl->second, at))
         {
+            // The value after the last iteration
+            int last = f.start + f.step * ((f.limit - f.start) / f.step + 1);
+            bool runs = f.step > 0 ? f.start <= f.limit : f.start >= f.limit;
+            if(runs && f.start >= 0 && f.start < 256 &&
+               ((last >= 0 && last < 256) || (f.step == 1 && last == 256) ||
+                (f.step == -1 && last == -1)))
+            {
+                // The high byte is 0 in the loop, only the low byte changes
+                if(f.step == 1 || f.step == -1)
+                    a((f.step == 1 ? "inc\t" : "dec\t") + f.var);
+                else
+                {
+                    a("clc");
+                    a("lda\t" + f.var);
+                    a("adc\t#<" + std::to_string(f.step & 0xFFFF));
+                    a("sta\t" + f.var);
+                }
+                if((f.step == 1 || f.step == -1) && (last & 0xFF))
+                    a("lda\t" + f.var);
+                if(last & 0xFF)
+                    a("cmp\t#" + std::to_string(last & 0xFF));
+                branch("bne", target);
+                if(last == 256)
+                    a("inc\t" + f.var + "+1");
+                else if(last == -1)
+                    a("dec\t" + f.var + "+1");
+                return;
+            }
             // No overflow possible: add the step and compare with the
             // constant limit (the result of the subtraction fits too)
             if(f.step == 1)
@@ -2025,6 +2182,98 @@ class native_gen
         }
     }
 
+    // V = A + B, with variables and constants, returns the number of items used
+    size_t add_store(size_t i)
+    {
+        auto &t = items[i].tok;
+        auto &n = peek_tok(i, 1);
+        std::string first, lo, hi, dest;
+        std::string ins = "adc";
+        size_t used = 0;
+        int value;
+        if(const_value(i, value) && n == "TOK_ADD_VAR" && peek_tok(i, 2) == "TOK_VAR_STORE")
+        {
+            first = var(i + 1, 0);
+            dest = var(i + 2, 0);
+            used = 3;
+        }
+        else if(t == "TOK_VAR_LOAD" && const_value(i + 1, value) && peek_tok(i, 2) == "TOK_SUB" &&
+                n.compare(0, 9, "TOK_PUSH_") == 0 && peek_tok(i, 3) == "TOK_VAR_STORE")
+        {
+            first = var(i, 0);
+            dest = var(i + 3, 0);
+            used = 4;
+            ins = "sbc";
+        }
+        else if(t == "TOK_VAR_ADD_VAR" && n == "TOK_VAR_STORE")
+        {
+            first = var(i, 0);
+            lo = var(i, 1);
+            hi = lo + "+1";
+            dest = var(i + 1, 0);
+            used = 2;
+        }
+        if(!used || !ax_dead(i + used))
+            return 0;
+        bool small = false;
+        if(lo.empty())
+        {
+            small = value >= 0 && value < 256;
+            lo = "#<" + std::to_string(value & 0xFFFF);
+            hi = "#>" + std::to_string(value & 0xFFFF);
+        }
+        a(ins == "adc" ? "clc" : "sec");
+        a("lda\t" + first);
+        a(ins + "\t" + lo);
+        a("sta\t" + dest);
+        if(small && first == dest)
+        {
+            a((ins == "adc" ? "bcc" : "bcs") + std::string("\t:+"));
+            a((ins == "adc" ? "inc\t" : "dec\t") + dest + "+1");
+            a(":");
+        }
+        else
+        {
+            a("lda\t" + first + "+1");
+            a(ins + "\t" + hi);
+            a("sta\t" + dest + "+1");
+        }
+        return used;
+    }
+
+    // Start of a FOR with constants, if the machine code of its NEXT does not
+    // use the values of the stack: "VAR_SADDR v, PUSH_<start>, DPOKE, <limit>,
+    // PUSH_<step>, FOR, CNJUMP".  Returns the number of items used, or 0.
+    size_t simple_for(size_t i)
+    {
+        if(peek_tok(i, 5) != "TOK_FOR" || peek_tok(i, 6) != "TOK_CNJUMP")
+            return 0;
+        auto f = for_stmt(i + 5);
+        if(!f.range_known || f.var != var(i, 0) || !ax_dead_after_jump(i + 6))
+            return 0;
+        size_t next = 0;
+        for(size_t l = i + 7; l < items.size() && items[l].label && !next; l++)
+            for(auto r : refs[code[items[l].pos].get_str()])
+                if(r > l && items[r].native &&
+                   (items[r].tok == "TOK_FOR_NEXT_JUMP" ||
+                    (items[r].tok == "TOK_CJUMP" && items[r - 1].tok == "TOK_FOR_NEXT")))
+                    next = r;
+        if(!next || !for_simple(f, i + 7, next))
+            return 0;
+        flush();
+        std::string start = std::to_string(f.start & 0xFFFF);
+        a("lda\t#<" + start);
+        a("sta\t" + f.var);
+        if((f.start & 0xFF) != ((f.start >> 8) & 0xFF))
+            a("lda\t#>" + start);
+        a("sta\t" + f.var + "+1");
+        a("jsr\tnat_for");
+        helpers.insert("nat_for");
+        if(f.step > 0 ? f.start > f.limit : f.start < f.limit)
+            jump_to(jump_target(i + 6));
+        return 7;
+    }
+
     // Generates the machine code of instruction i, returns the number of
     // instructions used.
     size_t gen(size_t i)
@@ -2050,6 +2299,14 @@ class native_gen
                 return 2 + compare(i + 1, k, o);
             if(n == "TOK_MUL" && o.cnst && mul_const(o.val))
                 return 2;
+            // Modulo of a power of two
+            if(n == "TOK_MOD" && o.cnst && o.val > 1 && o.val <= 256 && !(o.val & (o.val - 1)))
+            {
+                a("ldy\t#" + std::to_string(o.val - 1));
+                a("jsr\tnat_modpow2");
+                helpers.insert("nat_modpow2");
+                return 2;
+            }
             // Multiplication and division by a byte constant
             if(is_math(n) && o.cnst && o.val > 0 && o.val < 256)
             {
@@ -2123,21 +2380,34 @@ class native_gen
                 a("pla");
             return 1;
         }
-        // "c * v": BYTE c, PUSH_VAR_LOAD v, MUL
-        if(t == "TOK_BYTE" && op(i, 0).is_byte() && peek_tok(i, 1) == "TOK_PUSH_VAR_LOAD" &&
-           peek_tok(i, 2) == "TOK_MUL")
+        // Constant address
+        if(t == "TOK_BYTE" || t == "TOK_NUM" || t == "TOK_PUSH_BYTE" || t == "TOK_PUSH_NUM")
         {
-            int c = op(i, 0).get_val() & 0xFF;
-            a("lda\t" + var(i + 1, 0));
-            a("ldx\t" + var(i + 1, 0) + "+1");
-            if(!mul_const(c))
+            auto &n = peek_tok(i, 1);
+            if((n == "TOK_PEEK" || n == "TOK_DPEEK") && t.compare(0, 9, "TOK_PUSH_") == 0)
+                push(i);
+            if(n == "TOK_PEEK")
             {
-                a("ldy\t#" + std::to_string(c));
-                a("jsr\tnat_mulb");
-                helpers.insert("nat_mulb");
+                a("lda\t" + opexpr(i, 0));
+                a("ldx\t#0");
+                return 2;
             }
-            return 3;
+            if(n == "TOK_DPEEK")
+            {
+                a("ldx\t" + opexpr(i, 0) + "+1");
+                a("lda\t" + opexpr(i, 0));
+                return 2;
+            }
+            size_t s = n == "TOK_SADDR" ? find_store(i + 1) : 0;
+            if(s && ax_dead(i + 2))
+            {
+                static_store[s] = opexpr(i, 0);
+                return 2;
+            }
         }
+        // Sum stored in a variable
+        if(size_t n = add_store(i))
+            return n;
         if(is_arith(t))
         {
             arith(t, pop_operand());
@@ -2224,13 +2494,18 @@ class native_gen
         }
         if(t == "TOK_VAR_SADDR")
         {
+            if(size_t n = simple_for(i))
+                return n;
             size_t s = find_store(i);
             if(s)
             {
                 // The store uses the variable address directly
                 static_store[s] = var(i, 0);
-                a("lda\t#<" + var(i, 0));
-                a("ldx\t#>" + var(i, 0));
+                if(!ax_dead(i + 1))
+                {
+                    a("lda\t#<" + var(i, 0));
+                    a("ldx\t#>" + var(i, 0));
+                }
                 return 1;
             }
         }
@@ -2275,6 +2550,19 @@ class native_gen
             // Always followed by CJUMP
             for_next(jump_target(i + 1), i);
             return 2;
+        }
+        if(t == "TOK_DIV_POW2" && opexpr(i, 0) == "1")
+        {
+            a("jsr\tnat_div2");
+            helpers.insert("nat_div2");
+            return 1;
+        }
+        if(t == "TOK_MOD_POW2")
+        {
+            a("ldy\t#" + opexpr(i, 0));
+            a("jsr\tnat_modpow2");
+            helpers.insert("nat_modpow2");
+            return 1;
         }
         if(t == "TOK_DIV_POW2")
         {
@@ -2490,22 +2778,18 @@ class native_gen
         }
         else if(t == "TOK_BYTE_PEEK")
         {
-            a("ldy\t#" + opexpr(i, 0));
-            a("lda\t0, y");
+            a("lda\t" + opexpr(i, 0));
             a("ldx\t#0");
         }
         else if(t == "TOK_BYTE_POKE")
         {
-            a("ldy\t#" + opexpr(i, 0));
-            a("sta\t0, y");
-            a("tax");
-            a("tya");
+            // As in the interpreter, AX is not used after a store
+            a("sta\t" + opexpr(i, 0));
         }
         else if(t == "TOK_NUM_POKE")
         {
             // The address in SADDR is not used after this instruction
             a("sta\t" + opexpr(i, 0));
-            a("tax");
         }
         else if(t == "TOK_INCVAR")
         {
@@ -2546,6 +2830,18 @@ class native_gen
             // Pushes the return address as the interpreter does: the
             // bytecode continues there with TOK_NATIVE.
             flush();
+            if(share_calls && native_call(i))
+            {
+                // Returns after the JMP
+                a("jsr\tnat_call");
+                a("jmp\t" + nlabel_of(jump_target(i)));
+                helpers.insert("nat_call");
+                if(i + 1 < items.size() && items[i + 1].instr && !items[i + 1].native)
+                    ended_jump = true;
+                else
+                    out.push_back(codew::ctok("TOK_NATIVE", lnum));
+                return;
+            }
             // Check the CPU stack as the CALL instruction (CALL_STACK_MIN in
             // jump.asm)
             a("tsx");
@@ -2657,7 +2953,7 @@ class native_gen
                 else
                 {
                     if(prev_native && !prev_jump)
-                        exit_to(code[it.pos].get_str());
+                        exit_here(i, code[it.pos].get_str());
                     for(size_t k = i; k < j; k++)
                         out.push_back(code[items[k].pos]);
                     prev_native = false;
@@ -2691,7 +2987,7 @@ class native_gen
                 if(prev_native && !prev_jump)
                 {
                     auto l = new_label();
-                    exit_to(l);
+                    exit_here(i, l);
                     out.push_back(codew::clabel(l, lnum));
                 }
                 for(size_t k = 0; k < it.len; k++)
@@ -2718,9 +3014,11 @@ class native_gen
 
     bool run()
     {
+        join_minus_one();
         scan();
         find_hot();
         select();
+        count_shared();
         emit();
         // "ldx #0 / stx tmp1 / ora tmp1": X is zero, just test A
         for(size_t k = 0; k + 2 < out.size(); k++)
@@ -2732,6 +3030,8 @@ class native_gen
                 out.erase(out.begin() + k + 2);
             }
         asm_peephole();
+        short_branches();
+        split_minus_one(out);
         // When the division with the last result kept (for a division and a
         // modulo of the same operands) is linked anyway, use it also for the
         // single divisions, instead of linking both.
@@ -2756,6 +3056,8 @@ class native_gen
         }
         if(used)
             code.swap(out);
+        else
+            split_minus_one(code);
         return used;
     }
 };

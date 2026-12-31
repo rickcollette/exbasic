@@ -36,21 +36,34 @@
 ; AX = AX / 2^Y, signed, see EXE_DIV_POW2
 .proc   nat_divpow2
         cpx     #$80
-        php
         bcc     pos
         jsr     neg_AX
-pos:    sta     tmp1
-        stx     tmp1+1
-loop:   lsr     tmp1+1
-        ror     tmp1
+        jsr     pos
+        jmp     neg_AX
+
+pos:    cpy     #8
+        bcc     shift
+        ; The high byte is the result / 256
+        stx     tmp1
+        tya
+        sbc     #8              ; C = 1
+        tay
+        lda     tmp1
+        ldx     #0
+        cpy     #0
+        beq     done
+byte:   lsr
+        dey
+        bne     byte
+done:   rts
+
+shift:  stx     tmp1
+loop:   lsr     tmp1
+        ror
         dey
         bne     loop
-        lda     tmp1
-        ldx     tmp1+1
-        plp
-        bcc     done
-        jmp     neg_AX
-done:   rts
+        ldx     tmp1
+        rts
 .endproc
 
 ; vi:syntax=asm_ca65

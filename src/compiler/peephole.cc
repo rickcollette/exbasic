@@ -185,6 +185,17 @@ static std::vector<peep_rule> make_peephole_rules()
             [](const peep_match &m, peep_builder &b) {
                 b.write("TOK_NUM %w", m.word("x") ^ m.word("y"));
             }},
+        // Constant * expression -> expression * constant, with faster code
+        {"TOK_NUM %w:x TOK_PUSH %e:value:TOK_MUL TOK_MUL",
+            [](const peep_match &m, peep_builder &b) {
+                if(!b.value_span(m, "value"))
+                {
+                    b.keep();
+                    return;
+                }
+                b.raw(m, "value");
+                b.write("TOK_PUSH TOK_NUM %w TOK_MUL", m.word("x"));
+            }},
         // Variable updates.
         {"TOK_PUSH TOK_VAR_LOAD %v:x TOK_ADD",
                        "TOK_ADD_VAR $x"},
@@ -598,6 +609,17 @@ static std::vector<peep_rule> make_fuse_rules()
                 b.write("TOK_DIV_POW2 %b", pow2_shift(m.word("x")));
             },
             [](const peep_match &m) { return pow2_shift(m.word("x")) != 0; }},
+        // The operand is the mask of the result
+        {"TOK_PUSH_BYTE %b:x TOK_MOD",
+            [](const peep_match &m, peep_builder &b) {
+                b.write("TOK_MOD_POW2 %b", m.word("x") - 1);
+            },
+            [](const peep_match &m) { return pow2_shift(m.word("x")) != 0; }},
+        {"TOK_PUSH_NUM %w:x TOK_MOD",
+            [](const peep_match &, peep_builder &b) {
+                b.write("TOK_MOD_POW2 %b", 255);
+            },
+            [](const peep_match &m) { return m.word("x") == 256; }},
         {"TOK_PUSH_NUM %w:x TOK_DIV",
             [](const peep_match &m, peep_builder &b) {
                 b.write("TOK_DIV_POW2 %b", pow2_shift(m.word("x")));
@@ -767,6 +789,47 @@ class peephole
         for(size_t i = code.size(); i-- > 0;)
             if(remove[i])
                 code.erase(code.begin() + i);
+    }
+
+    // The conditions with AND and OR that end in a conditional jump: replaces
+    // the jumps to the end of the condition
+    //      <a> SC_AND l  <b>  l: CJUMP t   ->   <a> CJUMP t  <b>  CJUMP t
+    //      <a> SC_OR l   <b>  l: CJUMP t   ->   <a> CNJUMP n  <b>  CJUMP t  n:
+    // The value of the condition is not used after the jump.
+    void thread_conditions()
+    {
+        for(size_t i = 0; i + 1 < code.size(); i++)
+        {
+            bool is_and = code[i].is_tok("TOK_SC_AND");
+            if((!is_and && !code[i].is_tok("TOK_SC_OR")) || !code[i + 1].is_sword())
+                continue;
+            auto label = code[i + 1].get_str();
+            size_t j = i + 2;
+            while(j < code.size() && !(code[j].is_label() && code[j].get_str() == label))
+                j++;
+            while(j < code.size() && code[j].is_label())
+                j++;
+            if(j + 1 >= code.size() || !code[j + 1].is_sword())
+                continue;
+            bool on_true = code[j].is_tok("TOK_CNJUMP");
+            if(!on_true && !code[j].is_tok("TOK_CJUMP"))
+                continue;
+            // SC_AND jumps with a false value, and SC_OR with a true one
+            std::string target;
+            if(is_and != on_true)
+                target = code[j + 1].get_str();
+            else
+            {
+                if(j + 2 >= code.size() || !code[j + 2].is_label())
+                    code.insert(code.begin() + j + 2,
+                                codew::clabel(label + "_end", code[j].linenum()));
+                target = code[j + 2].get_str();
+            }
+            int line = code[i].linenum();
+            code[i] = codew::ctok(is_and ? "TOK_CJUMP" : "TOK_CNJUMP", line);
+            code[i + 1] = codew::cword(target, line);
+            changed = true;
+        }
     }
 
     // Unused labels removal
@@ -961,6 +1024,7 @@ class peephole
             run_rules(label_target_rules, state);
             run_rules(iochn_rules);
             run_rules(rules, state);
+            thread_conditions();
         } while(changed);
         run_rules(print_char_rules);
         run_rules(shorten_rules);

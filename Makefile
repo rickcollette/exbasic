@@ -306,7 +306,12 @@ BASE_AS_SRC=\
     src/interp/natdivb.asm\
     src/interp/natdivs.asm\
     src/interp/natdivsb.asm\
+    src/interp/natcall.asm\
+    src/interp/natdiv2.asm\
     src/interp/natdivp2.asm\
+    src/interp/natexit.asm\
+    src/interp/natfor.asm\
+    src/interp/natmodp2.asm\
     src/interp/natmul.asm\
     src/interp/natmulb.asm\
     src/interp/natstk.asm\
@@ -366,6 +371,7 @@ ATARI_AS_SRC=\
 EXT_AS_SRC=\
     src/interp/xdivmod.asm\
     src/interp/xdivpow2.asm\
+    src/interp/xmodpow2.asm\
     src/interp/xfornext.asm\
     src/interp/xpokeaxb.asm\
     src/interp/xpvaradd.asm\

@@ -281,11 +281,14 @@ Automatic candidate selection can also be ranked explicitly:
 
 | Option                | Ranking objective                                      |
 |-----------------------|--------------------------------------------------------|
-| `-optimize:size`      | smallest linked-region score                           |
+| `-optimize:size`      | smallest linked-region score, also of the bytecode builds |
 | `-optimize:speed`     | highest machine-code speed estimate                    |
-| `-optimize:headroom`  | greatest post-startup memory headroom                  |
+| `-optimize:headroom`  | greatest post-startup memory headroom, also of the bytecode builds |
 
-The default remains linked-size selection. Successful candidates are printed
+The default is the smallest linked-region score of the builds with machine
+code. With `-optimize:size` or `-optimize:headroom` the compiler also builds the
+program as bytecode only, that is usually smaller but several times slower.
+Successful candidates are printed
 as a compact table containing size and headroom. Failed exploratory candidates
 remain suppressed unless no candidate fits; the raw final linker diagnostic
 is reported only after every candidate fails.
@@ -648,8 +651,9 @@ Using machine code only for the code that runs often, without extended instructi
 Using machine code only where it saves time, without extended instructions (2995 bytes instead of 5071).
 ```
 
-Use `-optimize:size` (the default), `-optimize:speed`, or
-`-optimize:headroom` to change automatic ranking. With size or headroom,
+Use `-optimize:size`, `-optimize:speed`, or `-optimize:headroom` to change
+automatic ranking. The default is size, without the builds that have only
+bytecode. With size or headroom,
 scores use the linked target regions; with speed, the machine-code estimate
 breaks ties and favors faster native selections. Successful builds print a
 compact candidate table. Raw linker diagnostics from exploratory failures

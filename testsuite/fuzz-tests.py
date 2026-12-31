@@ -61,7 +61,8 @@ def int_expr(r, depth, calls=True):
                                int_expr(r, depth - 1))
     if c < .78:
         return "(%s %s %s)" % (int_expr(r, depth - 1), r.choice(["/", "MOD"]),
-                               r.choice(["2", "3", "4", "7", "10", "16", "256", "-3"]))
+                               r.choice(["2", "3", "4", "7", "10", "16", "128", "256", "512",
+                                         "4096", "-3"]))
     if c < .9:
         return "(%s)" % condition(r, depth - 1)
     if c < .95:
@@ -91,8 +92,17 @@ def int_program(r):
 
     def statement(depth):
         c = r.random()
-        if c < .35:
+        if c < .25:
             out.append("%s=%s" % (r.choice(VARS), int_expr(r, 2)))
+        elif c < .35:
+            v = r.choice(VARS)
+            out.append(r.choice([
+                "%s=%s%s%s" % (v, r.choice([v, r.choice(VARS)]), r.choice("+-"),
+                               r.choice(["1", "5", "255", "256", "300", "-7"] + VARS)),
+                "%s=%s*%s" % (v, r.choice(["10", "40", "100", "255", "256", "-1"]),
+                              int_expr(r, 1)),
+                "POKE 1664,%s:%s=PEEK(1664)" % (int_expr(r, 1), v),
+                "DPOKE 1664,%s:%s=%s-DPEEK(1664)" % (int_expr(r, 1), v, r.choice(VARS))]))
         elif c < .5:
             out.append("W(%s & 3)=%s" % (int_expr(r, 1), int_expr(r, 2)))
         elif c < .6:
@@ -108,7 +118,9 @@ def int_program(r):
             out.append("ENDIF")
         elif depth:
             out.append("FOR I%d=%d TO %d STEP %d" % ((depth,) + r.choice(
-                [(1, 3, 1), (3, 0, -1), (0, 10, 4), (5, 1, 1), (32766, 32767, 1)])))
+                [(1, 3, 1), (3, 0, -1), (0, 10, 4), (5, 1, 1), (32766, 32767, 1), (253, 255, 1),
+                 (255, 253, -1), (4, 1, -1), (250, 255, 5), (200, 250, 25), (254, 257, 1),
+                 (255, 0, -85), (2, -1, -1), (-1, 1, 1), (1, 3, -1)])))
             statement(depth - 1)
             statement(depth - 1)
             out.append("NEXT")

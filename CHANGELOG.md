@@ -57,6 +57,11 @@ All notable changes to exBASIC are documented here.
   parameters and `LOCAL` variables have their own instructions, and are
   compiled to machine code as the other variables. `S$ = S$ + ...` with a local
   string adds to the string in place, 7 times faster with long strings.
+- Faster and shorter machine code for: `PEEK` and `POKE` of constant addresses,
+  `V = V + k`, comparisons with 0 and -1, `AND` and `OR` in conditions, `MOD` and
+  `/` with powers of two, products by constants, and `FOR` loops with constants.
+- `-optimize:size` and `-optimize:headroom` also try the program without machine
+  code. The default does not, as such programs are slower.
 - `LONG` values print 7 times faster, multiply 4 times faster and divide 3 times
   faster. Copying `TEXT`, `RIGHT$`, `MID$` and `LTRIM$` are also faster.
 - `LONG` uses 10 bytes of page zero, below $CB, and, without floating point,
