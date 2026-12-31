@@ -6,7 +6,7 @@ exBASIC is a compiled BASIC for the Atari 8-bit home computers: the Atari
 400 and 800, the XL series and the XE series.  You write programs on a modern
 computer (Linux, Windows or macOS) with any text editor.  The `exbasic`
 compiler, which also runs on that computer, turns the program into an Atari
-executable file (`.XEX`) or an 8 KB cartridge image (`.ROM`).  The result runs
+executable file (`.XEX`) or an 8 KB or 16 KB cartridge image (`.ROM`).  The result runs
 on a real Atari or in an emulator such as Altirra or Atari800.
 
 There is no editor or interpreter on the Atari side.  The Atari only runs the

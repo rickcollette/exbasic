@@ -488,11 +488,11 @@ A decimal constant without a decimal point and without an exponent must
 be from 0 to 65535.  A larger one is an error:
 
 ```
-prog.bas:1:8: integer constant out of range (max 65535), write 70000.0 for a floating point number
+prog.bas:1:8: integer constant out of range (max 65535), write 70000L for a LONG value or 70000.0 for a floating point number
 ```
 
 for the line `Total = 70000`.  Write `70000.0` (or `7.0E4`) and use a
-floating point variable such as `Total%`.  A hexadecimal constant larger
+floating point variable such as `Total%`, or `70000L` and a `LONG` variable.  A hexadecimal constant larger
 than `$FFFF` gives the error `hex constant out of range (max $FFFF)`.
 
 Hexadecimal constants can also be used in floating point expressions:

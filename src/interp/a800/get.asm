@@ -27,7 +27,7 @@
 ; GET: one byte from the current I/O channel
 ; ------------------------------------------
 
-        .import         CIOV_CMD_L
+        .import         CIOV_CMD_L, CIOV_BAD
         .importzp       IOCHN
 
         .include "atari.inc"
@@ -36,10 +36,13 @@
 
 .proc   EXE_GET
         ldx     IOCHN
+        bmi     bad
         lda     #0      ; Length = 0
         pha
         ldy     #GETCHR
         jmp     CIOV_CMD_L
+bad:    lda     #0
+        jmp     CIOV_BAD
 .endproc
 
         .include "deftok.inc"

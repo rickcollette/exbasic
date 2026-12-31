@@ -29,72 +29,54 @@
 
         .export         IOCOUNT
         .import         stack_l, stack_h, IOCHN_16, next_ins_incsp_2
-        .importzp       sptr, IOERROR, next_instruction
+        .importzp       sptr, IOERROR, tmp1, tmp2
 
         .include "atari.inc"
 
         .segment        "RUNTIME"
 
 .proc   EXE_BPUT
-        clc
-        .byte   $B0     ; BCS not taken, skips next SEC
-.endproc        ; Fall through
-.proc   EXE_BGET
-        sec
-
-        ; A length of 0 transfers nothing (CIO would transfer one byte)
-        tay
-        bne     go
-        txa
-        bne     go
-        lda     #1
-        sta     IOERROR
-        lda     #0
-        sta     IOCOUNT
-        sta     IOCOUNT+1
-        jmp     next_ins_incsp_2
-go:     tya
-        ldy     sptr
-        pha                     ; Length
-        txa
-        pha
-
-        lda     stack_h, y      ; Address H
-        pha
-
-        lda     stack_l, y      ; Address L
-        pha
-
-        lda     stack_l+1,y     ; I/O channel
-
-        ldy     #GETCHR         ; Command
-        bcs     bget
         ldy     #PUTCHR
-bget:
-
+        .byte   $2C             ; BIT abs, skips the LDY
+::EXE_BGET:
+        ldy     #GETCHR
+        sty     tmp2            ; Command
+        sta     tmp1            ; Length
+        stx     tmp1+1
+        ; A length of 0 transfers nothing (CIO would transfer one byte)
+        ldy     #1
+        ora     tmp1+1
+        beq     nothing
+        ldy     sptr
+        lda     stack_l+1, y    ; I/O channel
+        ldx     stack_h+1, y
         jsr     IOCHN_16
-
+        bmi     bad
         ; Set the IOCB address and length, then call CIO here so its returned
         ; transfer length can be exposed before advancing the interpreter.
-        pla
+        lda     stack_l, y
         sta     ICBAL, x
-        pla
+        lda     stack_h, y
         sta     ICBAH, x
-        pla
-        sta     ICBLH, x
-        pla
+        lda     tmp1
         sta     ICBLL, x
-        tya
+        lda     tmp1+1
+        sta     ICBLH, x
+        lda     tmp2
         sta     ICCOM, x
         jsr     CIOV
-        sty     IOERROR
         lda     ICBLL, x
         sta     IOCOUNT
         lda     ICBLH, x
-        sta     IOCOUNT+1
-        inc     sptr
-        inc     sptr
-        jmp     next_instruction
+        jmp     done
+
+bad:    ldy     #134
+nothing:
+        lda     #0
+        sta     IOCOUNT
+done:   sta     IOCOUNT+1
+        sty     IOERROR
+        jmp     next_ins_incsp_2
 .endproc
 
         .bss

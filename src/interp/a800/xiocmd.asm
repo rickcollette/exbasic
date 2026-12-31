@@ -27,12 +27,14 @@
 ; statement): swaps the command and the channel for EXE_XIO
 ; ----------------------------------------------------------------------
 
-        .import         EXE_XIO, stack_l
+        .import         EXE_XIO, stack_l, stack_h
         .importzp       sptr
 
         .segment        "RUNTIME"
 
 .proc   EXE_XIO_CMD ; XIO cmd, #chan, aux1, aux2, "spec": swap command and channel
+        pha
+        txa
         pha
         ldy     sptr
         lda     stack_l+1, y
@@ -41,6 +43,11 @@
         sta     stack_l+1, y
         pla
         sta     stack_l+2, y
+        ; The high byte of the command is not used
+        lda     stack_h+1, y
+        sta     stack_h+2, y
+        pla
+        tax
         pla
         jmp     EXE_XIO
 .endproc

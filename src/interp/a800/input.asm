@@ -38,6 +38,7 @@ line_buf        = LBUFF
 
 .proc   EXE_INPUT_STR   ; INPUT to string buffer (INBUFF)
         ldx     IOCHN
+        bmi     bad
 
         lda     #>line_buf
         sta     ICBAH, x
@@ -71,6 +72,11 @@ no_eol:
         lda     #<(line_buf-1)
         ldx     #>(line_buf-1)
         jmp     next_instruction
+
+bad:    ldy     #134            ; The channel is not valid: empty line
+        sty     IOERROR
+        ldx     #0
+        beq     no_eol
 .endproc
 
         .include "deftok.inc"

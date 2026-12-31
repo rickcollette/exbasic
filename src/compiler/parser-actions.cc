@@ -325,6 +325,16 @@ static bool SMB_E_EXPR_END(parse &s)
     return !op;
 }
 
+// The I/O channel: rejects constants that are not a channel
+static bool SMB_E_IO_CHAN(parse &s)
+{
+    auto &c = *s.code;
+    if(c.size() >= 2 && (c[c.size() - 2].is_tok("TOK_NUM") || c[c.size() - 2].is_tok("TOK_BYTE")) &&
+       (c.back().is_word() || c.back().is_byte()) && c.back().get_val() > 7)
+        return s.loop_error("the I/O channel must be from 0 to 7");
+    return true;
+}
+
 // FRE in an integer expression.  FRE is unsigned, so when it is ordered
 // directly against another value ("FRE() > 1000" or "1000 <= FRE()") the
 // integer reading fails and the comparison is done in floating point.  In
@@ -1157,6 +1167,7 @@ static std::map<std::string, bool (*)(parse &s)> actions = {
     {"E_SC_OR", SMB_E_SC_OR},
     {"E_SC_END", SMB_E_SC_END},
     {"E_FRE_INT", SMB_E_FRE_INT},
+    {"E_IO_CHAN", SMB_E_IO_CHAN},
     {"E_FP_EXPR_END", SMB_E_FP_EXPR_END},
     {"E_THEN_LINE", SMB_E_THEN_LINE},
     {"E_LINE_ELSE", SMB_E_LINE_ELSE},

@@ -34,7 +34,7 @@
 
         .export         NOTE_SECTOR, NOTE_BYTE
         .importzp       IOCHN, IOERROR, sptr, next_instruction
-        .import         stack_l, stack_h
+        .import         stack_l, stack_h, CIOV_BAD
 
         .include "atari.inc"
 
@@ -42,6 +42,7 @@
 
 .proc   EXE_NOTE
         ldx     IOCHN
+        bmi     bad
         lda     #38
         sta     ICCOM, x
         jsr     CIOV
@@ -57,15 +58,18 @@
         jmp     next_instruction
 .endproc
 
+bad:    jmp     CIOV_BAD
+
 .proc   EXE_POINT       ; Sector in the stack, byte in AX
+        inc     sptr
         ldx     IOCHN
+        bmi     bad
         sta     ICAX5, x
         ldy     sptr
-        lda     stack_l, y
+        lda     stack_l-1, y
         sta     ICAX3, x
-        lda     stack_h, y
+        lda     stack_h-1, y
         sta     ICAX4, x
-        inc     sptr
         lda     #37
         sta     ICCOM, x
         jsr     CIOV

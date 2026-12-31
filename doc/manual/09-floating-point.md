@@ -86,8 +86,8 @@ rounded to the precision of the format when the program is compiled.
 A number without a decimal point and without an exponent is an integer
 constant, from 0 to 65535.  Where a floating point value is expected it is
 converted, so `Half% = 1 / 2` stores 0.5.  A larger number, like `100000`,
-is an error (`integer constant out of range (max 65535), write 100000.0
-for a floating point number`): write `100000.0`.
+is an error (`integer constant out of range (max 65535), write 100000L
+for a LONG value or 100000.0 for a floating point number`): write `100000.0`.
 
 ## Precision
 

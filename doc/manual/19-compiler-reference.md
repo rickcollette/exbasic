@@ -73,7 +73,7 @@ compiler with `invalid option '-x', try -h for help`.
 |------------------------|---------------------------------------------------------------|
 | `-h`                   | show the help and exit                                        |
 | `-v`                   | show the version and exit                                     |
-| `-t:`*target*          | select the target (`atari` or `atari-cart`)                   |
+| `-t:`*target*          | select the target (`atari`, `atari-cart` or `atari-cart16`)   |
 | `-o` *name*            | name of the output file                                       |
 | `-native:hot`          | machine code only for the code that runs often                |
 | `-native:all`          | machine code for all the code possible                        |
@@ -138,12 +138,13 @@ Selects the compilation target.
 
 A target is a definition file, *target*`.tgt`, that tells the compiler
 which syntax files, runtime library, linker configuration and output
-extension to use.  Two targets are included:
+extension to use.  Three targets are included:
 
 | Target       | Output             | Description                                   |
 |--------------|--------------------|-----------------------------------------------|
 | `atari`      | `.xex` executable  | Atari 8-bit executable, loaded from DOS       |
 | `atari-cart` | `.rom` image       | 8 KB cartridge image for `$A000`-`$BFFF`      |
+| `atari-cart16` | `.rom` image     | 16 KB cartridge image for `$8000`-`$BFFF`     |
 
 Without `-t`, the compiler loads `default.tgt`, which includes
 `atari.tgt`.  If the name contains no `.`, the extension `.tgt` is added.
@@ -854,7 +855,13 @@ plus the zero page interpreter.
 | `INTERP`    | `$80`-`$9B`      | interpreter loop, copied from the ROM at start    |
 | `ZP`        | `$9C`-`$D3`      | zero page variables                               |
 
-The whole program, with the runtime it uses, must fit in the 8 KB
+The target `atari-cart16` uses `exbasic-cart16.cfg`, the same with `ROM` from
+`$8000` to `$BFF9`, and RAM up to `$7FFF`.  The OS of the 400 and 800 looks for
+a second cartridge at `$9FFC`, so the compiler adds pages before the program if
+there is a 0 at that address (`rom-nonzero` in the target file), and warns if
+that does not help.
+
+The whole program, with the runtime it uses, must fit in the 8 KB or 16 KB
 cartridge.  Unused ROM bytes are filled with `$FF`.  The option byte at
 `$BFFD` comes from the linker symbol `__CARTFLAGS__` (default `$05`, see
 [-DL](#-dl)).
@@ -884,7 +891,7 @@ The compiler folder contains:
 | `exbasic`                           | the compiler                            |
 | `ca65`, `ld65`, `ar65`              | assembler, linker and librarian (CC65)  |
 | `default.tgt`, `atari.tgt`, `atari-cart.tgt` | target files                   |
-| `exbasic.cfg`, `exbasic-cart.cfg`   | linker configurations                   |
+| `exbasic.cfg`, `exbasic-cart.cfg`, `exbasic-cart16.cfg` | linker configurations |
 | `exbasic.lib`, `exbasic-cart.lib`   | runtime libraries                       |
 | `syntax/`                           | syntax files (the language definition)  |
 | `asminc/`                           | include files for the assembler         |

@@ -183,6 +183,7 @@ ones you will use most often are:
 | --- | --- |
 | `-o name` | Sets the name of the output file. |
 | `-t:atari-cart` | Produces an 8 KB cartridge image (`.rom`) instead of an executable. |
+| `-t:atari-cart16` | Produces a 16 KB cartridge image (`.rom`). |
 | `-g` | Also writes a label file (`.lbl`) and assembly listings (`.lst`), useful for debugging. |
 | `-l` | Also writes `name.list`, the program as the compiler understood it, with abbreviations expanded and indentation. |
 | `-I:path` | Adds a folder where `INCLUDE` searches files. |
@@ -257,7 +258,13 @@ atari800 -cart hello.rom -cart-type 1
 Type 1 is the "standard 8 KB cartridge".  In Altirra, use "File > Attach
 Cartridge" and choose the 8K cartridge type when asked.  On real hardware,
 write the image to an EPROM or load it into a flash or emulated cartridge
-that accepts raw 8 KB images.  By default the cartridge also boots the disk
+that accepts raw 8 KB images.
+
+For bigger programs, `-t:atari-cart16` makes a 16 KB image (mapped at
+`$8000`-`$BFFF`): type 2 in Atari800, and "16K cartridge" in Altirra. The
+program has 8 KB less of RAM.
+
+By default the cartridge also boots the disk
 drive before it starts; [chapter 19](19-compiler-reference.md) explains how
 to change the cartridge flags with `-DL:__CARTFLAGS__=4`.
 

@@ -1,0 +1,12 @@
+# Atari 8-bit computers, 16 KB cartridge (ROM) image
+include atari
+config exbasic-cart16.cfg
+library exbasic-cart.lib
+extension .rom
+memtop $7C1F
+clear-optimization-regions
+optimization-region ROM JUMPTAB RUNTIME BYTECODE BUFINIT CODE ALIGNDATA INTERP@load DATA@load
+optimization-region RAM DATA BSS HEAPA ENDMARK
+# The OS of the 400 and 800 looks for a second cartridge at $9FFC, a 0 there
+# would start it.  Address of the byte and of the start of the image.
+rom-nonzero $9FFC $8000

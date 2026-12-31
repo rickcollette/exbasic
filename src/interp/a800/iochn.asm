@@ -38,12 +38,20 @@
         jmp     next_instruction
 .endproc
 
+        ; Returns the offset of the IOCB of channel AX in X.  Returns $80, with
+        ; the N flag set, if the channel is not valid.  Y is preserved.
 .proc   IOCHN_16
+        cpx     #0
+        bne     bad
+        cmp     #8
+        bcs     bad
         asl
         asl
         asl
         asl
         tax
+        rts
+bad:    ldx     #$80
         rts
 .endproc
 

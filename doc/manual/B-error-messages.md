@@ -264,7 +264,7 @@ Total = 70000
 ```
 
 ```
-e1.bas:1:8: integer constant out of range (max 65535), write 70000.0 for a floating point number
+e1.bas:1:8: integer constant out of range (max 65535), write 70000L for a LONG value or 70000.0 for a floating point number
   Total =  70000
   --------^
 ```
@@ -272,7 +272,7 @@ e1.bas:1:8: integer constant out of range (max 65535), write 70000.0 for a float
 Integer constants go from 0 to 65535 (with a `-` before them, down to
 -32768).  A number with a decimal point or an exponent, like `70000.0` or
 `7E4`, is a floating point constant; store it in a floating point
-variable (`Total% = 70000.0`).  A hexadecimal constant larger than `$FFFF`
+variable (`Total% = 70000.0`).  With an `L` it is a `LONG` constant.  A hexadecimal constant larger than `$FFFF`
 gives `hex constant out of range (max $FFFF)`.
 
 ### Floating point value in an integer variable
@@ -614,8 +614,9 @@ overflow rather than rerunning a candidate or repeating all linker output
 | `Missing memory area assignment for segment 'NAME'` | a `-s` segment or `DATA [segment]` not in the linker configuration |
 | `Cannot find config file 'name'` | the file given with `-C` does not exist |
 
-For a cartridge, the whole program must fit in 8 KB of ROM; an overflow
-of the `ROM` area means the program is too big for a cartridge.
+For a cartridge, the whole program must fit in 8 KB of ROM, or 16 KB with
+`-t:atari-cart16`; an overflow of the `ROM` area means the program is too big
+for the cartridge.
 
 ## Load errors
 

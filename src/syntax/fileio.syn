@@ -26,7 +26,7 @@ TOKENS {
 }
 
 EXTERN {
- E_BLOB_BGET, E_BLOB_BPUT
+ E_BLOB_BGET, E_BLOB_BPUT, E_IO_CHAN
 }
 
 SYMBOLS {
@@ -53,7 +53,7 @@ BLOCK_STATUS:
 
 # I/O channel expressions
 IO_CHAN: I/O channel number
-        "#" EXPR
+        "#" EXPR E_IO_CHAN
 
 IO_CHAN_OPT:
         IO_CHAN emit TOK_IOCHN ","

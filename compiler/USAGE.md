@@ -39,6 +39,8 @@ Select a target with `-t:`:
 
 - `atari-cart`: Builds an 8 KB Atari cartridge image (`.rom`).
 
+- `atari-cart16`: Builds a 16 KB Atari cartridge image (`.rom`).
+
 Floating point support is included automatically, only when the program uses
 floating point numbers.  In the same way, the compiled program includes only
 the parts of the runtime used by the program.
@@ -55,7 +57,7 @@ comes from the BASIC source unless `-o` gives another name.
 
 - `.xex`: Atari executable built by the `atari` target.
 
-- `.rom`: Cartridge image built by the `atari-cart` target.
+- `.rom`: Cartridge image built by the `atari-cart` and `atari-cart16` targets.
 
 - `.lbl`: Linker labels, written when `-g` is used.
 
@@ -150,6 +152,31 @@ Options with an argument accept either `:` or `=` as the separator.
   instructions, and keeps the smallest one: integer code typically runs
   2 to 6 times faster than bytecode, and small programs are often smaller
   than with bytecode only.
+
+- **-optimize:size**, **-optimize:speed**, **-optimize:headroom**
+  Select how the default mode ranks the programs that it builds: the smallest
+  one, the fastest one by the estimate of the compiler, or the one with more
+  free memory when it starts.  With `size` and `headroom` the compiler also
+  tries the program without machine code, that is slower.
+
+- **-memory-report** / **-memory-report**:*file*
+  Prints, or writes to the file, the memory used by each part of the linked
+  program and the free memory after it starts.
+
+- **-memtop**:*address*
+  Sets the last address that the program can use, for example `$9FFF` if it must
+  run with a cartridge inserted.  The default is `$BC1F`, the end of the memory
+  of a 48 KB computer in `GRAPHICS 0`.
+
+- **-reserve-top**:*bytes*
+  Reserves memory below that address, that the program does not use.
+
+- **-run-workspace**:*address*[,*bytes*]
+  Memory used by `RUN` to load the next program.  The default is `$0600,256`.
+  The address must be at the start of a page, and the size at least 256.
+
+  Addresses are decimal, or hexadecimal with `$` or `0x`.  See chapters 16 and
+  19 of the manual for the details.
 
 - **-I**:*path*
   Adds a folder to search for files included with `INCLUDE`.  Files are

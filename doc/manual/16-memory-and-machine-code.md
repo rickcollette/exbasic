@@ -796,8 +796,10 @@ the address $A000 to $BFFF:
 | $2000 (RAM)     | `DATA` (copied from ROM at start), `BSS`, `HEAPA` (variables and buffers) |
 | `EXB_FREE`      | Free memory for arrays and strings, up to MEMTOP                   |
 
-With the cartridge inserted, RAM ends at $9FFF, so MEMTOP is about $9C1F
-in `GRAPHICS 0`. If the computer does not have enough memory for the
+With `-t:atari-cart16` the image has 16 KB, from $8000 to $BFFF.
+
+With the cartridge inserted, RAM ends at $9FFF ($7FFF with 16 KB), so MEMTOP is
+about $9C1F ($7C1F) in `GRAPHICS 0`. If the computer does not have enough memory for the
 variables, the cartridge prints `ERROR- 2` and goes to DOS.  The RAM start can be moved with `-S:`.  The cartridge
 flags byte (default 5: boot the disk first, then start the cartridge) can
 be changed with `-DL:__CARTFLAGS__=4`, which starts without booting the

@@ -36,7 +36,6 @@
 
 .proc   putc_direct
         tay
-        ldx     IOCHN
         lda     ICAX1,X
         sta     ICAX1Z
         lda     ICPTH, x
@@ -49,6 +48,8 @@
 
 .proc   putc
         sty     tmp3+1
+        ldx     IOCHN
+        bmi     bad             ; Not a valid channel
         jsr     putc_direct
         ; Store the status of output to files and devices, but not of the
         ; screen (channel 0), so printing does not change ERR().
@@ -57,6 +58,9 @@
         sty     IOERROR
 save_y: ldy     tmp3+1
         rts
+bad:    ldy     #134
+        sty     IOERROR
+        bne     save_y
 .endproc
 
 ; vi:syntax=asm_ca65

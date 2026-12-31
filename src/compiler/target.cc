@@ -44,6 +44,7 @@ class target_file
     uint32_t reserve_top = 0;
     uint32_t run_workspace = 0x0600;
     uint32_t run_workspace_size = 0x0100;
+    uint32_t rom_nonzero = 0, rom_start = 0;
     std::vector<target::optimization_region> optimization_regions;
     target_file(std::vector<std::string> target_path) : target_path(target_path) {}
     // Returns the name of the target: the file name, or the name of the included
@@ -181,6 +182,18 @@ std::string target_file::read_file(std::string fname)
                     throw std::runtime_error("run-workspace extends past address space in target "
                                              "file '" + fname + "'");
             }
+            else if(key == "rom-nonzero")
+            {
+                auto values = split_args(args);
+                if(values.size() != 2)
+                    throw std::runtime_error("rom-nonzero needs the address of the byte and of the "
+                                             "start of the image in target file '" + fname + "'");
+                rom_nonzero = parse_number(values[0], key, fname);
+                rom_start = parse_number(values[1], key, fname);
+                if(rom_nonzero < rom_start)
+                    throw std::runtime_error("rom-nonzero is outside of the image in target file '" +
+                                             fname + "'");
+            }
             else if(key == "optimization-region")
             {
                 auto values = split_args(args);
@@ -237,6 +250,8 @@ void target::load(std::vector<std::string> target_path,
     run_workspace_ = f.run_workspace;
     run_workspace_size_ = f.run_workspace_size;
     optimization_regions_ = f.optimization_regions;
+    rom_nonzero_ = f.rom_nonzero;
+    rom_start_ = f.rom_start;
     if(reserve_top_ > memtop_ + 1)
         throw std::runtime_error("reserve-top is larger than the memory ending at MEMTOP");
     // Process all syntax files:

@@ -83,7 +83,7 @@ Usage
 
     build/compiler/exbasic myprog.bas
 
-produces `myprog.xex`, or a cartridge image with `-t:atari-cart`.
+produces `myprog.xex`, or a cartridge image with `-t:atari-cart` or `-t:atari-cart16`.
 Floating point support is included automatically, only when the program
 uses it.
 

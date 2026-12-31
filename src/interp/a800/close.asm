@@ -27,7 +27,7 @@
 ; CLOSE #channel
 ; --------------
 
-        .import         CIOV_CMD, IOCHN_16
+        .import         CIOV_CMD, CIOV_BAD, IOCHN_16
 
         .include "atari.inc"
 
@@ -35,8 +35,10 @@
 
 .proc   EXE_CLOSE
         jsr     IOCHN_16
+        bmi     bad
         lda     #CLOSE
         jmp     CIOV_CMD
+bad:    jmp     CIOV_BAD
 .endproc
 
         .include "deftok.inc"

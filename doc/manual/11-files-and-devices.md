@@ -21,7 +21,8 @@ There are 8 channels, numbered 0 to 7.  Each one has an I/O control
 block (IOCB) of 16 bytes in memory, at address $340 + 16 × channel
 (832 + 16 × channel), that holds the device, the command, the buffer and
 the auxiliary bytes.  In exBASIC statements the channel is written with
-`#`: `#1`, `#Ch`, `#(N + 1)`.
+`#`: `#1`, `#Ch`, `#(N + 1)`.  Another number is an error when it is a
+constant, and in a variable the statement does nothing and `ERR()` is 134.
 
 | Channel | Use in exBASIC |
 | ------- | -------------- |

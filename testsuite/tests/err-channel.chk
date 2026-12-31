@@ -1,0 +1,4 @@
+Name: Constant that is not a channel
+Test: compile-error
+Error: the I/O channel must be from 0 to 7
+Error-pos: 2:8

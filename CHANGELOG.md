@@ -66,6 +66,9 @@ All notable changes to exBASIC are documented here.
   faster. Copying `TEXT`, `RIGHT$`, `MID$` and `LTRIM$` are also faster.
 - `LONG` uses 10 bytes of page zero, below $CB, and, without floating point,
   $0500 to $057D.
+- New target `atari-cart16`, for 16 KB cartridges.
+- A channel that is not 0 to 7 is an error in the compiler, or gives the status
+  134. `PRINT #8` could crash the computer and `#16` was the screen.
 - The memory report gives the real free memory, it was about 8 KB too high, and
   describes the program written. The recursion estimate includes the limit of
   the 6502 stack.

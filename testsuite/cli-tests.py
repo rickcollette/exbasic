@@ -328,6 +328,24 @@ def test_listings(root):
             assert (root / "source.xex").read_bytes() == (root / "list.xex").read_bytes(), name
 
 
+def test_big_cartridge(root):
+    """16 KB cartridges, without a 0 at $9FFC"""
+    (root / "prog.bas").write_text("PRINT 1\n")
+    warning = "can't start on them"
+    for ones, zeros, pages in ((10, 10, 0), (7000, 3000, 4), (10, 9000, 0), (10000, 3500, 0)):
+        (root / "data.asm").write_text('\t.segment "RUNTIME"\n'
+                                       f'\t.res {ones}, 1\n\t.res {zeros}, 0\n')
+        for mode in ((), ("-native:hot",)):
+            out = build(root, "-t:atari-cart16", *mode, "prog.bas", "data.asm")
+            image = (root / "prog.rom").read_bytes()
+            assert len(image) == 0x4000, len(image)
+            assert (image[0x1FFC] == 0) == (warning in out) == (zeros == 9000), (ones, zeros, out)
+            assert 0x8000 <= image[0x3FFA] + 256 * image[0x3FFB] < 0xBFFA
+            empty = len(image) - len(image.lstrip(b"\xFF"))
+            assert abs(empty // 256 - pages) <= bool(pages), (ones, zeros, empty)
+    build(root, "-t:atari-cart", "-native:hot", "prog.bas", "data.asm", fails="'ROM'")
+
+
 def test_unused_strings(root):
     """No hidden strings for a "+" that is not of strings"""
     (root / "prog.bas").write_text('A$ = "AB"\nPRINT LEN(A$) + 1\n')

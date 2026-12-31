@@ -27,7 +27,7 @@
 ; CIO operations
 ; --------------
 
-        .import         CIOV_CMD_A, IOCHN_16, stack_l, stack_h, get_str_eol
+        .import         CIOV_CMD_A, CIOV_BAD, IOCHN_16, stack_l, stack_h, get_str_eol
         .importzp       sptr
 
         .include "atari.inc"
@@ -39,7 +39,9 @@
         jsr     get_str_eol
         ldy     sptr
         lda     stack_l+2, y    ; I/O channel
+        ldx     stack_h+2, y
         jsr     IOCHN_16
+        bmi     bad
 
         ; AUX, except for STATUS (13): the status request does not use
         ; them, and the values of an open channel stay as at the OPEN (as
@@ -67,6 +69,11 @@ no_aux:
         inc     sptr        ; Pops the stack twice more
         inc     sptr
         jmp     CIOV_CMD_A
+
+bad:    inc     sptr
+        inc     sptr
+        inc     sptr
+        jmp     CIOV_BAD
 .endproc
 
         .include "deftok.inc"

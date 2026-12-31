@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 122 DONE, 13 TODO.
+Work on branch `updates-implementation`. 128 DONE, 7 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -64,7 +64,7 @@ Work on branch `updates-implementation`. 122 DONE, 13 TODO.
 | BUG-51 | DONE | dbc2126 | FP_CMP compares the bytes, no subtraction. The ROM of Altirra gave the right result before, so the failure was not reproduced; test fix-fp-compare |
 | BUG-52 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-53 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
-| BUG-54 | TODO |  |  |
+| BUG-54 | DONE |  | io-bad-channel, err-channel: constants over 7 are a compile error, others give the status 134 |
 | BUG-55 | DONE | bd91315 | SP saved first; loader and allocator use the same limit; memerror |
 | BUG-56 | DONE | bd91315 | mem-run-common.bas, fails before |
 | BUG-57 | DONE | bd91315 | mem-run-common.bas, fails before |
@@ -89,17 +89,17 @@ Work on branch `updates-implementation`. 122 DONE, 13 TODO.
 | INC-10 | DONE |  | land.asm, lor.asm and their native branches removed; coverage 120/120 |
 | INC-11 | DONE |  | EXE_DUP and the disabled block of MUL6 removed |
 | INC-12 | DONE |  | src/stack.inc defines the stacks, with asserts of their limits |
-| INC-13 | TODO |  |  |
-| INC-14 | TODO |  |  |
+| INC-13 | DONE |  | err-integer-size: the message suggests 100000L and 100000.0 |
+| INC-14 | DONE |  | target atari-cart16 (16 KB), cli-tests test_big_cartridge; image runs in Altirra as 800 and 800XL. Pages are added if $9FFC would be 0. Banked cartridges are out of scope |
 | INC-15 | DONE | bd91315 | xframe.asm removed |
 | INC-16 | DONE | bd91315 | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
 | INC-17 | DONE | ade0596 | exbtest reads sptr and STACK_ENTRIES from the labels; Exit: error key |
 | INC-18 | DONE | 31dd26f | cli-tests.py recursion estimate |
-| DOC-01 | TODO |  |  |
+| DOC-01 | DONE |  | chapter 16 has the final map: stack $480-$4FF, $500-$57D FP stack or LONG, zero page up to __ZP_LAST__ |
 | DOC-02 | DONE | 38d59f1 | table of chapter 20 measured again: 411 and 1163 |
-| DOC-03 | TODO |  |  |
+| DOC-03 | DONE |  | USAGE.md describes -optimize, -memory-report, -memtop, -reserve-top and -run-workspace |
 | DOC-04 | DONE | bd91315 | comment of ldchk.asm |
-| TEST-01 | TODO |  |  |
+| TEST-01 | DONE |  | all the bugs of the list have a test, see their rows |
 | TEST-02 | DONE | e32da48 0637697 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-03 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
@@ -109,9 +109,9 @@ Work on branch `updates-implementation`. 122 DONE, 13 TODO.
 | MEM-02 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | MEM-03 | DONE | ade0596 | small LONG program 2507 to 1346 bytes |
 | MEM-04 | DONE | ade0596 | nine objects and tokens instead of STRF |
-| MEM-05 | DONE |  | pi 3783 to 2848, joyas 3842 to 3285, nc 2852 to 2628 with -optimize:size; not in the default as it is slower |
+| MEM-05 | DONE | d4664e5 | pi 3783 to 2848, joyas 3842 to 3285, nc 2852 to 2628 with -optimize:size; not in the default as it is slower |
 | MEM-06 | DONE | bd91315 | blob-io sample 6121 to 2033 bytes |
-| MEM-07 | DONE |  | nat_exit in cold code: 3 bytes instead of 11 |
+| MEM-07 | DONE | d4664e5 | nat_exit in cold code: 3 bytes instead of 11 |
 | MEM-08 | DONE |  | nat_call from 4 cold calls: 6 bytes instead of 17 |
 | MEM-09 | DONE |  | forward branches of 2 bytes when the estimated distance fits |
 | MEM-10 | DONE | 38d59f1 | FRAME_STRING: 4 bytes per string, was 24 |
@@ -132,7 +132,7 @@ Work on branch `updates-implementation`. 122 DONE, 13 TODO.
 | CPU-08 | DONE |  | with CPU-09 and 10: loop with byte comparisons 684862 to 621808 cycles without native code |
 | CPU-09 | DONE |  | see CPU-08 |
 | CPU-10 | DONE |  | see CPU-08 |
-| CPU-11 | DONE |  | Z=PEEK(1536) 66 to 53 cycles, DPOKE 75 to 55, with the loop |
+| CPU-11 | DONE | d4664e5 | Z=PEEK(1536) 66 to 53 cycles, DPOKE 75 to 55, with the loop |
 | CPU-12 | DONE |  | PEEK(a)+256*PEEK(a+1): 287 to 87 cycles, 1377 to 1189 bytes |
 | CPU-13 | DONE |  | X MOD 16: 454 to 83 cycles, 1506 to 1202 bytes; new MOD_POW2 |
 | CPU-14 | DONE |  | X/256: 215 to 97 cycles; X/2 110 to 90 with 2 bytes less per use, a subroutine instead of inline |

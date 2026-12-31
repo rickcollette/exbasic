@@ -448,6 +448,7 @@ COMPILER_COMMON=\
 	 $(LIB_ROM)\
 	 build/compiler/exbasic.cfg\
 	 build/compiler/exbasic-cart.cfg\
+	 build/compiler/exbasic-cart16.cfg\
 	 build/compiler/exdbg.schema.json\
 	 build/compiler/USAGE.md\
 	 build/compiler/LICENSE\
@@ -482,6 +483,7 @@ COMPILER_COMMON=\
 	 build/compiler/syntax/sound.syn\
 	 build/compiler/atari.tgt\
 	 build/compiler/atari-cart.tgt\
+	 build/compiler/atari-cart16.tgt\
 	 build/compiler/default.tgt\
 
 # Compiler source files (C++)

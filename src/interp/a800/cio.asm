@@ -27,7 +27,7 @@
 ; Calls to CIO, shared by the I/O statements
 ; ------------------------------------------
 
-        .export         CIOV_CMD_A, CIOV_CMD_L, CIOV_CMD, CIOV_IOERR
+        .export         CIOV_CMD_A, CIOV_CMD_L, CIOV_CMD, CIOV_IOERR, CIOV_BAD
         .importzp       IOERROR, next_instruction
 
         .include "atari.inc"
@@ -51,9 +51,15 @@ CIOV_CMD:
         sta     ICCOM, x
         ; Calls CIOV, stores I/O error and pops stack
         jsr     CIOV
+CIOV_X0:
         ldx     #0      ; Needed for TOK_GET
 CIOV_IOERR:
         sty     IOERROR
         jmp     next_instruction
+
+        ; The channel is not valid: error 134, without calling CIO
+CIOV_BAD:
+        ldy     #134
+        bne     CIOV_X0
 
 ; vi:syntax=asm_ca65

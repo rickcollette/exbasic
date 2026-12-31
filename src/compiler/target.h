@@ -53,6 +53,7 @@ class target
     uint32_t run_workspace_ = 0x0600;
     uint32_t run_workspace_size_ = 0x0100;
     std::vector<optimization_region> optimization_regions_;
+    uint32_t rom_nonzero_ = 0, rom_start_ = 0;
 
   public:
     target();
@@ -68,6 +69,8 @@ class target
     uint32_t reserve_top() const { return reserve_top_; }
     uint32_t run_workspace() const { return run_workspace_; }
     uint32_t run_workspace_size() const { return run_workspace_size_; }
+    // Offset in the image of a byte that can't be 0, or 0 if there is none
+    uint32_t rom_nonzero() const { return rom_nonzero_ - rom_start_; }
     const std::vector<optimization_region> &optimization_regions() const
     {
         return optimization_regions_;

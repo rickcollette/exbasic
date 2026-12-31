@@ -58,7 +58,7 @@ static int show_help()
                  "\t\tfastest programs\n"
                  " -prof\t\tshow token usage statistics\n"
                  " -s:<name>\tplace code into given segment\n"
-                 " -t:<target>\tselect compiler target ('atari' or 'atari-cart')\n"
+                 " -t:<target>\tselect compiler target ('atari', 'atari-cart' or 'atari-cart16')\n"
                  " -l\t\twrite a long BASIC listing of the parsed source\n"
                  " -l:<extension>\tspecify the extension of the BASIC listing\n"
                  " -ls:<num>\twrite a shortened/abbreviated BASIC listing with num columns\n"
@@ -681,6 +681,16 @@ static std::vector<std::string> parse_path_list(const std::string &str)
     return ret;
 }
 
+// True if the byte at "offset" of the file is 0.  Always false for offset 0.
+static bool zero_in_image(const std::string &file, uint32_t offset)
+{
+    if(!offset)
+        return false;
+    std::ifstream f(file, std::ios::binary);
+    f.seekg(offset);
+    return f.get() == 0;
+}
+
 int main(int argc, char **argv)
 {
     // OS specific initializations
@@ -1224,6 +1234,23 @@ int main(int argc, char **argv)
             args.push_back(lib_name);
             auto diagnostic_name = tag.empty() ? std::string() : result.exe + ".link.log";
             auto e = os::prog_exec("ld65", args, diagnostic_name);
+            // Moves the code by one page while a byte that can't be 0 is 0
+            if(!e && zero_in_image(result.exe, tgt.rom_nonzero()))
+            {
+                bool moved = false;
+                for(int pad = 1; !moved && pad < 16; pad++)
+                {
+                    auto pad_args = args;
+                    pad_args.insert(pad_args.begin() + 1,
+                                    {"--define", "__EXB_ROM_PAD__=" + std::to_string(pad)});
+                    if(os::prog_exec("ld65", pad_args, result.exe + ".link.log"))
+                        break; // Does not fit
+                    moved = !zero_in_image(result.exe, tgt.rom_nonzero());
+                }
+                os::remove_file(result.exe + ".link.log");
+                if(!moved)
+                    e = os::prog_exec("ld65", args, diagnostic_name);
+            }
             if(!diagnostic_name.empty())
             {
                 std::ifstream diagnostic(diagnostic_name, std::ios::binary);
@@ -1572,6 +1599,9 @@ int main(int argc, char **argv)
             std::cerr << "warning: the arrays and the largest frame use "
                       << startup.possible_heap << " bytes if all are needed at the same "
                       << "time, only " << room << " are free.\n";
+        if(zero_in_image(exe_name, tgt.rom_nonzero()))
+            std::cerr << "warning: the byte that tells the OS of the 400 and 800 if there is "
+                      << "a second cartridge is 0, this image can't start on them.\n";
     }
     try
     {

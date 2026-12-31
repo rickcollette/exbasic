@@ -253,18 +253,22 @@ static void diagnose_line(const std::string &line, size_t start)
         {
             // An integer constant, not part of a name or a decimal number
             size_t j = i;
-            unsigned long n = 0;
+            unsigned long long n = 0;
             while(j < line.size() && std::isdigit((unsigned char)line[j]))
             {
-                if(n <= 1000000)
+                if(n <= 1000000000)
                     n = n * 10 + (line[j] - '0');
                 j++;
             }
             bool fp = j < line.size() && (line[j] == '.' || upper(j) == 'E');
-            if(!fp && n > 65535)
+            if(!fp && n > 65535 && !(j < line.size() && upper(j) == 'L'))
+            {
+                auto text = line.substr(i, j - i);
                 throw parse_error("integer constant out of range (max 65535), write " +
-                                      line.substr(i, j - i) + ".0 for a floating point number",
+                                      (n <= 2147483647 ? text + "L for a LONG value or " : "") +
+                                      text + ".0 for a floating point number",
                                   i);
+            }
             i = j - 1;
         }
     }

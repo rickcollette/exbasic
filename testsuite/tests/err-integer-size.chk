@@ -1,0 +1,4 @@
+Name: Integer constant too big
+Test: compile-error
+Error: write 100000L for a LONG value or 100000.0 for a floating point number
+Error-pos: 1:4
