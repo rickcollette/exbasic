@@ -2287,6 +2287,61 @@ static void propagate_startup_constants(parse &s, std::vector<codew> &code)
     code.swap(optimized);
 }
 
+// Marks the DIMs and the FUNC calls that the main code executes in every run:
+// the ones not skipped by a branch and before any possible end of the program.
+static void mark_startup_path(parse &s, std::vector<codew> &code)
+{
+    std::map<std::string, size_t> labels;
+    for(size_t i = 0; i < code.size(); i++)
+        if(code[i].is_label())
+            labels[code[i].get_str()] = i;
+    auto ends_program = [](const codew &c) {
+        return c.is_tok("TOK_END") || c.is_sword("DO_RUN");
+    };
+    bool func_ends = false;
+    for(const auto &block : s.blocks)
+        if(!block.first.empty())
+            func_ends = func_ends || std::any_of(block.second.begin(), block.second.end(),
+                                                 ends_program);
+    const std::string prefix = s.label_prefix;
+    size_t skipped = 0; // Up to here, the code can be skipped
+    for(size_t i = 0; i < code.size() && !ends_program(code[i]); i++)
+    {
+        bool always = i >= skipped;
+        if(i + 1 >= code.size() || !code[i].is_tok())
+            continue;
+        auto &arg = code[i + 1];
+        if(code[i].is_tok("TOK_DIM") && arg.is_varn() && always)
+        {
+            for(auto &array : s.startup_arrays)
+                if(array.name == arg.get_varname() && array.line == unsigned(arg.linenum()))
+                    array.always = true;
+        }
+        else if(arg.is_sword())
+        {
+            auto label = arg.get_str();
+            if(code[i].is_tok("TOK_CALL"))
+            {
+                auto func = label.compare(0, prefix.size(), prefix) == 0
+                                ? s.funcs.find(label.substr(prefix.size()))
+                                : s.funcs.end();
+                if(always && func != s.funcs.end())
+                    func->second.always_called = true;
+                if(func_ends)
+                    break;
+                continue;
+            }
+            auto target = labels.find(label);
+            if(target == labels.end())
+                continue;
+            if(target->second > i)
+                skipped = std::max(skipped, target->second);
+            else if(code[i].is_tok("TOK_JUMP") && always)
+                break; // Endless loop
+        }
+    }
+}
+
 static int pushed_string_bound(const std::vector<codew> &code, size_t op)
 {
     if(op >= 2 && code[op - 2].is_tok("TOK_PUSH_BYTE") && code[op - 1].is_byte())
@@ -2523,6 +2578,7 @@ std::string exb_finalize(parse &s, std::vector<codew> &code,
                          bool module_mode)
 {
     propagate_startup_constants(s, code);
+    mark_startup_path(s, code);
     infer_string_storage(s, module_mode);
 
     // Whole-program reachability: function blocks reachable from the BASIC

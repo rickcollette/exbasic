@@ -127,8 +127,9 @@ PRINT FixedText
             "DYNAMIC"
         ]
         linked = sum(region["used"] for region in memory_debug["optimizer"]["regions"])
+        assert memory["program_end"] == 0x2000 + linked, memory
         assert memory["post_startup_free_bytes"] == (
-            memory["effective_exclusive"] - linked - 46
+            memory["effective_exclusive"] - memory["program_end"] - 46
         ), memory
         report_text = memory_report.read_text(encoding="utf-8")
         assert "Known startup arrays: 46 bytes" in report_text

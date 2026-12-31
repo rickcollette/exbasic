@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 50 DONE, 85 TODO.
+Work on branch `updates-implementation`. 57 DONE, 78 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -18,27 +18,27 @@ Work on branch `updates-implementation`. 50 DONE, 85 TODO.
 | BUG-05 | DONE | 4baa153 | fix-less-equal-max.bas |
 | BUG-06 | DONE | 4baa153 | fix-saddr-bool.bas |
 | BUG-07 | DONE | 4baa153 | fix-print-channel.bas; samples keep their size |
-| BUG-08 | DONE |  | mem-clr-buffers.bas |
-| BUG-09 | DONE |  | mem-run-common.bas; RUN checks the buffer against array_ptr |
+| BUG-08 | DONE | bd91315 | mem-clr-buffers.bas |
+| BUG-09 | DONE | bd91315 | mem-run-common.bas; RUN checks the buffer against array_ptr |
 | BUG-10 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | BUG-11 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | BUG-12 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-13 | DONE | 25f8030 | fix-number-values.bas |
-| BUG-14 | TODO |  |  |
-| BUG-15 | TODO |  |  |
+| BUG-14 | DONE |  | cli-tests.py memory report: equal to FRE() + 1 in 4 modes |
+| BUG-15 | DONE |  | cli-tests.py startup need: 4 programs with a DIM that is skipped |
 | BUG-16 | TODO |  |  |
 | BUG-17 | TODO |  |  |
 | BUG-18 | TODO |  |  |
 | BUG-19 | TODO |  |  |
 | BUG-20 | TODO |  |  |
 | BUG-21 | TODO |  |  |
-| BUG-22 | TODO |  |  |
+| BUG-22 | DONE |  | cli-tests.py memory report compares with the label file of the program written |
 | BUG-23 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py checks the files left |
-| BUG-24 | TODO |  |  |
+| BUG-24 | DONE |  | cli-tests.py address options |
 | BUG-25 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py: test_link_error |
-| BUG-26 | DONE |  | cli-tests.py memory limits; Altirra shows MEMTOP $BC1F at the end |
-| BUG-27 | DONE |  | cli-tests.py memory limits |
-| BUG-28 | DONE |  | cli-tests.py memory limits |
+| BUG-26 | DONE | bd91315 | cli-tests.py memory limits; Altirra shows MEMTOP $BC1F at the end |
+| BUG-27 | DONE | bd91315 | cli-tests.py memory limits |
+| BUG-28 | DONE | bd91315 | cli-tests.py memory limits |
 | BUG-29 | DONE | 25f8030 | err-const-result.bas |
 | BUG-30 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-31 | TODO |  |  |
@@ -49,11 +49,11 @@ Work on branch `updates-implementation`. 50 DONE, 85 TODO.
 | BUG-36 | TODO |  |  |
 | BUG-37 | TODO |  |  |
 | BUG-38 | TODO |  |  |
-| BUG-39 | DONE |  | cli-tests.py module variables, fails before |
+| BUG-39 | DONE | bd91315 | cli-tests.py module variables, fails before |
 | BUG-40 | TODO |  |  |
 | BUG-41 | TODO |  |  |
 | BUG-42 | TODO |  |  |
-| BUG-43 | TODO |  |  |
+| BUG-43 | DONE |  | cli-tests.py address options |
 | BUG-44 | TODO |  |  |
 | BUG-45 | TODO |  |  |
 | BUG-46 | TODO |  |  |
@@ -62,28 +62,28 @@ Work on branch `updates-implementation`. 50 DONE, 85 TODO.
 | BUG-49 | TODO |  |  |
 | BUG-50 | TODO |  |  |
 | BUG-51 | TODO |  |  |
-| BUG-52 | DONE |  | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
-| BUG-53 | DONE |  | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
+| BUG-52 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
+| BUG-53 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-54 | TODO |  |  |
-| BUG-55 | DONE |  | SP saved first; loader and allocator use the same limit; memerror |
-| BUG-56 | DONE |  | mem-run-common.bas, fails before |
-| BUG-57 | DONE |  | mem-run-common.bas, fails before |
-| BUG-58 | DONE |  | mem-usr-stack.bas, fails before |
-| BUG-59 | DONE |  | DATA copied only if EXB_FREE is below MEMTOP, APPMHI from EXB_FREE. By inspection, a 16K machine with a cartridge was not run |
-| BUG-60 | DONE |  | EXE_END writes $40 to NMIEN, used by BREAK and errors. By inspection, NMIEN can't be read back |
+| BUG-55 | DONE | bd91315 | SP saved first; loader and allocator use the same limit; memerror |
+| BUG-56 | DONE | bd91315 | mem-run-common.bas, fails before |
+| BUG-57 | DONE | bd91315 | mem-run-common.bas, fails before |
+| BUG-58 | DONE | bd91315 | mem-usr-stack.bas, fails before |
+| BUG-59 | DONE | bd91315 | DATA copied only if EXB_FREE is below MEMTOP, APPMHI from EXB_FREE. By inspection, a 16K machine with a cartridge was not run |
+| BUG-60 | DONE | bd91315 | EXE_END writes $40 to NMIEN, used by BREAK and errors. By inspection, NMIEN can't be read back |
 | BUG-61 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-62 | DONE | 4baa153 | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
 | BUG-63 | TODO |  |  |
 | BUG-64 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-65 | TODO |  |  |
-| BUG-66 | TODO |  |  |
+| BUG-66 | DONE |  | cli-tests.py recursion estimate |
 | INC-01 | TODO |  |  |
 | INC-02 | TODO |  |  |
 | INC-03 | TODO |  |  |
 | INC-04 | TODO |  |  |
 | INC-05 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
-| INC-07 | DONE |  | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
+| INC-07 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | INC-08 | TODO |  |  |
 | INC-09 | TODO |  |  |
 | INC-10 | TODO |  |  |
@@ -91,26 +91,26 @@ Work on branch `updates-implementation`. 50 DONE, 85 TODO.
 | INC-12 | TODO |  |  |
 | INC-13 | TODO |  |  |
 | INC-14 | TODO |  |  |
-| INC-15 | DONE |  | xframe.asm removed |
-| INC-16 | DONE |  | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
+| INC-15 | DONE | bd91315 | xframe.asm removed |
+| INC-16 | DONE | bd91315 | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
 | INC-17 | TODO |  |  |
-| INC-18 | TODO |  |  |
+| INC-18 | DONE |  | cli-tests.py recursion estimate |
 | DOC-01 | TODO |  |  |
 | DOC-02 | TODO |  |  |
 | DOC-03 | TODO |  |  |
-| DOC-04 | DONE |  | comment of ldchk.asm |
+| DOC-04 | DONE | bd91315 | comment of ldchk.asm |
 | TEST-01 | TODO |  |  |
 | TEST-02 | DONE | e32da48 0637697 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-03 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
-| TEST-05 | DONE |  | MEMTOP and error 147 per mode, lines, fill, directory; emu-*.bas, pixels compared with Altirra |
+| TEST-05 | DONE | bd91315 | MEMTOP and error 147 per mode, lines, fill, directory; emu-*.bas, pixels compared with Altirra |
 | TEST-06 | DONE | 4baa153 | testsuite/fuzz-tests.py, in make test: int, long, string, flow and frame programs in 5 modes |
 | MEM-01 | TODO |  |  |
-| MEM-02 | DONE |  | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
+| MEM-02 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | MEM-03 | TODO |  |  |
 | MEM-04 | TODO |  |  |
 | MEM-05 | TODO |  |  |
-| MEM-06 | DONE |  | blob-io sample 6121 to 2033 bytes |
+| MEM-06 | DONE | bd91315 | blob-io sample 6121 to 2033 bytes |
 | MEM-07 | TODO |  |  |
 | MEM-08 | TODO |  |  |
 | MEM-09 | TODO |  |  |
@@ -118,10 +118,10 @@ Work on branch `updates-implementation`. 50 DONE, 85 TODO.
 | MEM-11 | TODO |  |  |
 | MEM-12 | TODO |  |  |
 | MEM-13 | TODO |  |  |
-| MEM-14 | DONE |  | io_reset shared |
+| MEM-14 | DONE | bd91315 | io_reset shared |
 | MEM-15 | TODO |  |  |
 | MEM-16 | TODO |  |  |
-| MEM-17 | DONE |  | no frame for empty FUNCs |
+| MEM-17 | DONE | bd91315 | no frame for empty FUNCs |
 | CPU-01 | TODO |  |  |
 | CPU-02 | TODO |  |  |
 | CPU-03 | TODO |  |  |

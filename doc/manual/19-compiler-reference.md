@@ -232,20 +232,33 @@ reservation.
 
 `-run-workspace` gives the address and optional byte size used by the `RUN`
 loader. The default size comes from the target. The address must be page
-aligned, the size must be at least 256 bytes, and the range must not overlap
-zero page, OS/hardware space, the loaded program, `COMMON`, or reserved
-memory. The same resolved values appear in `-memory-report` and debug JSON.
+aligned, $0500 or more, and the size must be at least 256 bytes. The range
+must not overlap the program memory, from the start address to the ceiling, or
+the screen: use memory below the start address, or below the target's default
+`MEMTOP` if you lower it with `-memtop` or `-reserve-top`. The same resolved
+values appear in `-memory-report` and debug JSON. A ceiling below the start
+address is an error.
 
 `-memory-report` reports fixed buffers separately from linked storage, plus
 constant-bound global `DIM` arrays, the largest reachable call frame, a minimum
-provable startup heap, and post-startup free bytes. The startup-heap estimate
-includes known global array allocations and the largest reachable frame; fixed
-buffers are already counted in linked storage. Global arrays whose bounds are
-not constant are listed as unquantified and excluded from the estimate.
+provable startup heap, and post-startup free bytes. The minimum heap is the
+memory that every run of the program needs: the arrays, or the largest frame,
+that the main code uses before any `END` and outside of `IF` and loops that can
+be skipped. If it does not fit, the program is rejected. If all the known arrays
+and the largest frame would not fit at the same time, the compiler prints a
+warning. Global arrays whose bounds are not constant are listed as unquantified
+and excluded from the estimate. The free bytes are the ones from `EXB_FREE` to
+the ceiling, one more than `FRE()` gives after creating those arrays.
+
+The recursion limit of each routine is the lowest of the number of its frames
+that fit in the free memory and of the calls that fit in the 6502 stack, 96.
+A recursion that calls other functions, or that keeps values in an expression
+during the call, has a lower limit.
 
 A `-g` build adds `reachable`, `emitted`, and `callers` fields to each frame.
 Its `memory` object contains fixed-buffer and known-array byte totals, the
-minimum startup heap, post-startup free bytes, and the count of unquantified
+minimum startup heap, the heap needed by all the known arrays and the largest
+frame, the end of the program, post-startup free bytes, and the count of unquantified
 arrays. Fixed buffers and known global arrays are listed in
 `known_heap_allocations`; unresolved arrays are listed separately.
 

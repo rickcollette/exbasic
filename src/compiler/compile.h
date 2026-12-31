@@ -70,6 +70,7 @@ class compiler
         uint64_t native_bytes_estimate = 0;
         uint64_t literal_bytes = 0;
         bool reachable = true;
+        bool always = false; // Called by the main code in every run
         bool emitted = true;
         std::vector<std::string> callers;
         std::vector<std::string> runtime_helpers;
@@ -93,6 +94,7 @@ class compiler
         unsigned elements = 0;
         unsigned bytes = 0;
         bool known = false;
+        bool always = false; // The DIM is executed in every run
     };
     struct debug_native_declaration
     {

@@ -182,6 +182,7 @@ class parse
         unsigned elements = 0;
         unsigned bytes = 0;
         bool known = false;
+        bool always = false; // The DIM is executed in every run
     };
     std::map<std::string, bounded_buffer> bounded_buffers;
     std::vector<startup_array> startup_arrays;
@@ -235,6 +236,7 @@ class parse
         int line = 0;
         bool defined = false;
         bool reachable = true;
+        bool always_called = false; // By the main code, in every run
         bool emitted = true;
     };
     // Kind of function call being parsed

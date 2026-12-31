@@ -28,6 +28,13 @@ All notable changes to exBASIC are documented here.
 - Reports the right size for word, `LONG` and floating point arrays whose size
   comes from a variable with a known value.
 
+- The memory report gives the real free memory, it was about 8 KB too high, and
+  describes the program written. The recursion estimate includes the limit of
+  the 6502 stack.
+- A big `DIM` that may not be executed is a warning, not an error.
+- `-memtop` below the start address is an error. `-run-workspace` rejects the
+  memory of the OS and of cartridges, and accepts memory below another start
+  address or above a lower ceiling.
 - Fixes functions that open the screen or P/M graphics: the screen was placed
   over their variables. The frames of these programs start below the screen.
 - `CLR` keeps the declared `STRING(n)`, `TEXT(n)` and `BLOB(n)` variables

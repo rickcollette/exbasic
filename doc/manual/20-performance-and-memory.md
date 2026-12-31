@@ -483,8 +483,9 @@ The most complete measurement is `-memory-report[:file]`; it includes linked
 regions, globals, fixed buffers, constant-bound global arrays, per-call
 frames, temporary pools, configured ceilings, reservations, the `RUN`
 workspace, the minimum provable startup heap, and post-startup free bytes.
-Fixed buffers are already part of linked storage; the startup-heap estimate
-adds known global array allocations and the largest reachable frame. Global
+Fixed buffers are already part of linked storage; the minimum startup heap
+has only the arrays and frames used in every run (see
+[chapter 19](19-compiler-reference.md)). Global
 arrays with nonconstant bounds are listed as unquantified and excluded from
 the estimate. Reachable routines are identified separately from discarded
 routines. The same structured facts are stored in `.exdbg.json` with `-g`,

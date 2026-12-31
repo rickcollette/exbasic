@@ -265,40 +265,65 @@ struct startup_memory_info
     uint64_t fixed_buffer_bytes = 0;
     uint64_t known_array_bytes = 0;
     uint64_t largest_reachable_frame = 0;
+    // Arrays and FUNC frame used in every run of the program
     uint64_t minimum_startup_heap = 0;
-    uint64_t linked_storage = 0;
+    // All the known arrays and the largest frame, also the ones that depend on
+    // the data
+    uint64_t possible_heap = 0;
+    // Address after the program, its variables and its fixed buffers
+    uint64_t program_end = 0;
     int64_t post_startup_free = 0;
     size_t unresolved_arrays = 0;
 };
 
 static startup_memory_info estimate_startup_memory(const compiler &comp,
-                                                   const std::vector<long> &score,
+                                                   const std::string &label_name,
                                                    uint32_t memtop,
                                                    uint32_t reserve_top)
 {
     startup_memory_info info;
+    uint64_t always_arrays = 0, always_frame = 0;
     for(const auto &buffer : comp.debug_fixed_buffers)
         info.fixed_buffer_bytes += buffer.size;
     for(const auto &array : comp.debug_startup_arrays)
     {
-        if(array.known)
-            info.known_array_bytes += array.bytes;
-        else
+        if(!array.known)
             ++info.unresolved_arrays;
+        else
+        {
+            info.known_array_bytes += array.bytes;
+            if(array.always)
+                always_arrays += array.bytes;
+        }
     }
     for(const auto &frame : comp.debug_frames)
         if(frame.reachable)
+        {
             info.largest_reachable_frame =
                 std::max<uint64_t>(info.largest_reachable_frame, frame.size);
-    info.minimum_startup_heap = info.known_array_bytes + info.largest_reachable_frame;
-    for(long used : score)
-        if(used > 0)
-            info.linked_storage += uint64_t(used);
+            if(frame.always)
+                always_frame = std::max<uint64_t>(always_frame, frame.size);
+        }
+    info.minimum_startup_heap = std::max(always_arrays, always_frame);
+    info.possible_heap = info.known_array_bytes + info.largest_reachable_frame;
+    auto labels = read_label_file(label_name);
+    auto end = labels.find("EXB_FREE");
+    info.program_end = end != labels.end() ? end->second : 0;
     auto effective_top = uint64_t(memtop) + 1 - reserve_top;
-    info.post_startup_free = int64_t(effective_top) -
-                             int64_t(info.linked_storage) -
+    info.post_startup_free = int64_t(effective_top) - int64_t(info.program_end) -
                              int64_t(info.minimum_startup_heap);
     return info;
+}
+
+// Estimated maximum number of nested calls to a FUNC with frames of the given
+// size: limited by the free memory and by the 6502 stack, where each call uses
+// 2 bytes from $FF to CALL_STACK_MIN (jump.asm), less if called from
+// expressions, machine code or other FUNCs.
+static const uint64_t cpu_stack_calls = 96;
+static uint64_t recursion_ram_bound(const startup_memory_info &startup, int frame_size)
+{
+    return startup.post_startup_free > 0 ? uint64_t(startup.post_startup_free) / frame_size
+                                         : 0;
 }
 
 static void write_debug_json(const std::string &name, const compiler &comp,
@@ -313,7 +338,7 @@ static void write_debug_json(const std::string &name, const compiler &comp,
         throw std::runtime_error("can't create debug data file '" + name + "'");
     auto segments = read_segment_map(map_name);
     auto labels = read_label_file(label_name);
-    auto startup = estimate_startup_memory(comp, score, memtop, reserve_top);
+    auto startup = estimate_startup_memory(comp, label_name, memtop, reserve_top);
     out << "{\n  \"schema_version\": 1,\n"
         << "  \"compiler_abi\": 1,\n"
         << "  \"native_abi_version\": 1,\n"
@@ -338,6 +363,8 @@ static void write_debug_json(const std::string &name, const compiler &comp,
         << ", \"largest_reachable_frame_bytes\": " << startup.largest_reachable_frame
         << ", \"minimum_provable_startup_heap_bytes\": "
         << startup.minimum_startup_heap
+        << ", \"possible_heap_bytes\": " << startup.possible_heap
+        << ", \"program_end\": " << startup.program_end
         << ", \"post_startup_free_bytes\": " << startup.post_startup_free
         << ", \"unquantified_startup_array_count\": " << startup.unresolved_arrays
         << ", \"run_workspace\": {\"start\": " << run_workspace
@@ -426,9 +453,13 @@ static void write_debug_json(const std::string &name, const compiler &comp,
     {
         if(i) out << ", ";
         const auto &frame = comp.debug_frames[i];
+        auto ram_bound = frame.size ? recursion_ram_bound(startup, frame.size) : 0;
         out << "{\"routine\": \"" << json_escape(frame.routine) << "\", \"size\": "
             << frame.size << ", \"recursion_capacity_estimate\": "
-            << (frame.size ? (memtop + 1 - reserve_top) / frame.size : 0)
+            << (frame.size ? std::min(ram_bound, cpu_stack_calls) : cpu_stack_calls);
+        if(frame.size)
+            out << ", \"recursion_ram_bound\": " << ram_bound;
+        out << ", \"recursion_cpu_stack_bound\": " << cpu_stack_calls
             << ", \"bytecode_bytes\": " << frame.bytecode_bytes
             << ", \"native_bytes_estimate\": " << frame.native_bytes_estimate
             << ", \"literal_bytes\": " << frame.literal_bytes
@@ -546,11 +577,12 @@ static void write_debug_json(const std::string &name, const compiler &comp,
 }
 
 static void write_memory_report(std::ostream &out, const compiler &comp, const target &tgt,
-                                const std::vector<long> &score, uint32_t memtop,
+                                const std::vector<long> &score,
+                                const std::string &label_name, uint32_t memtop,
                                 uint32_t reserve_top, uint32_t run_workspace,
                                 uint32_t run_workspace_size)
 {
-    auto startup = estimate_startup_memory(comp, score, memtop, reserve_top);
+    auto startup = estimate_startup_memory(comp, label_name, memtop, reserve_top);
     out << "exBASIC memory report\n"
         << "  MEMTOP: $" << std::hex << std::uppercase << memtop << std::dec
         << " (inclusive)\n"
@@ -589,8 +621,12 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
     }
     out << "  Fixed buffers are included in linked storage, not startup heap.\n"
         << "  Minimum provable startup heap: " << startup.minimum_startup_heap
-        << " bytes (known arrays " << startup.known_array_bytes
-        << " + active frame " << startup.largest_reachable_frame << ")\n";
+        << " bytes (arrays and frames used in every run)\n"
+        << "  Known arrays and largest frame: " << startup.possible_heap
+        << " bytes (arrays " << startup.known_array_bytes << " + frame "
+        << startup.largest_reachable_frame << ")\n"
+        << "  Program end: $" << std::hex << std::uppercase << startup.program_end
+        << std::dec << "\n";
     if(startup.post_startup_free >= 0)
         out << (startup.unresolved_arrays ? "  Known post-startup free (excluding "
                                                  "unquantified arrays): "
@@ -603,7 +639,6 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
         out << "    none\n";
     for(const auto &frame : comp.debug_frames)
     {
-        auto available = memtop + 1 - reserve_top;
         out << "    " << frame.routine << ": " << frame.size << " bytes";
         out << " [" << (frame.reachable ? "reachable/emitted" : "discarded") << "]";
         out << ", code " << frame.bytecode_bytes << " bytecode bytes + "
@@ -612,7 +647,10 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
         if(frame.temporary_pool)
             out << " (temporary pool " << frame.temporary_pool << ")";
         if(frame.size)
-            out << ", ceiling-only recursion estimate " << available / frame.size;
+            out << ", recursion limit about "
+                << std::min(recursion_ram_bound(startup, frame.size), cpu_stack_calls)
+                << " calls (free memory " << recursion_ram_bound(startup, frame.size)
+                << ", CPU stack " << cpu_stack_calls << ")";
         if(!frame.runtime_helpers.empty())
         {
             out << ", runtime helpers ";
@@ -676,6 +714,8 @@ int main(int argc, char **argv)
     std::string cfg_file_def;
     std::string listing_ext = ".list";
     bool memtop_set = false, reserve_top_set = false, run_workspace_set = false;
+    uint32_t start_address = 0x2000; // Default of the linker configurations
+    bool start_address_set = false;
     uint32_t memtop_override = 0, reserve_top_override = 0;
     uint32_t run_workspace_override = 0, run_workspace_size_override = 0;
     compiler comp;
@@ -831,6 +871,7 @@ int main(int argc, char **argv)
         {
             link_opts.push_back("--start-addr");
             link_opts.push_back(arg.substr(3));
+            start_address_set = parse_address(arg.substr(3), start_address);
         }
         else if(arg.rfind("-memtop:", 0) == 0 || arg.rfind("-memtop=", 0) == 0)
         {
@@ -975,13 +1016,19 @@ int main(int argc, char **argv)
     if(resolved_run_workspace_size < 0x100)
         return show_error("RUN workspace must be at least 256 bytes");
     const uint32_t effective_top = resolved_memtop + 1 - resolved_reserve_top;
-    if(resolved_run_workspace < 0x0200)
-        return show_error("RUN workspace overlaps zero page or the CPU stack");
-    if(resolved_run_workspace < effective_top &&
-       resolved_run_workspace + resolved_run_workspace_size > 0x2000)
+    // With other linker configuration, the program can be at other address
+    const bool known_layout = cfg_file_def.empty() || start_address_set;
+    if(known_layout && effective_top <= start_address)
+        return show_error("the memory ceiling (MEMTOP less reserve-top) is below the start "
+                          "address of the program");
+    // $0500 to $05FF is only used while a program runs
+    if(resolved_run_workspace < 0x0500)
+        return show_error("RUN workspace overlaps the memory of the OS or the stacks");
+    const uint32_t workspace_end = resolved_run_workspace + resolved_run_workspace_size;
+    if(known_layout && resolved_run_workspace < effective_top && workspace_end > start_address)
         return show_error("RUN workspace overlaps the program memory region");
-    if(resolved_run_workspace + resolved_run_workspace_size > 0xC000)
-        return show_error("RUN workspace overlaps Atari OS or hardware memory");
+    if(workspace_end > tgt.memtop() + 1)
+        return show_error("RUN workspace is above the free memory of the target");
     auto linker_define = [&](const std::string &name, uint32_t value) {
         link_opts.push_back("--define");
         link_opts.push_back(name + "=" + std::to_string(value));
@@ -1264,6 +1311,8 @@ int main(int argc, char **argv)
         std::vector<bool> startup_fits(cands.size(), false);
         std::vector<long> candidate_headroom(cands.size(), 0);
         std::vector<build_artifacts> artifacts(cands.size());
+        // The reports use the data of the selected candidate
+        compiler best_comp = comp;
         int best = -1;
         auto speed_rank = [](const cand &c) {
             return (c.all ? 300 : c.lean ? 100 : 200) + (c.ext ? 10 : 0);
@@ -1288,11 +1337,8 @@ int main(int argc, char **argv)
                 score[i] = candidate_score(artifacts[i]);
             if(linked[i])
             {
-                long used = 0;
-                for(long value : score[i])
-                    if(value > 0)
-                        used += value;
-                auto startup = estimate_startup_memory(comp, score[i], resolved_memtop,
+                auto startup = estimate_startup_memory(comp, artifacts[i].label,
+                                                       resolved_memtop,
                                                        resolved_reserve_top);
                 candidate_headroom[i] = startup.post_startup_free;
                 startup_fits[i] = startup.post_startup_free >= 0;
@@ -1309,7 +1355,10 @@ int main(int argc, char **argv)
                 else if(!better)
                     better = score_less(score[i], score[best]);
                 if(better)
+                {
                     best = i;
+                    best_comp = comp;
+                }
             }
         }
         if(e != 1 && best < 0)
@@ -1372,7 +1421,7 @@ int main(int argc, char **argv)
                               << ")";
                 std::cerr << ".\n";
             }
-            set(cands[best]);
+            comp = best_comp;
             optimizer_choice = cands[best].all ? "native-all"
                                : cands[best].lean ? "native-lean"
                                                   : "native-hot";
@@ -1499,20 +1548,25 @@ int main(int argc, char **argv)
         selected.map = metrics_map_name;
         selected.label = metrics_label_name;
         final_score = candidate_score(selected);
-        auto startup = estimate_startup_memory(comp, final_score, resolved_memtop,
+        auto startup = estimate_startup_memory(comp, metrics_label_name, resolved_memtop,
                                                resolved_reserve_top);
         if(startup.post_startup_free < 0)
         {
             auto effective = uint64_t(resolved_memtop) + 1 - resolved_reserve_top;
             std::cerr << "Provable startup memory requirement exceeds the target by "
-                      << -startup.post_startup_free << " bytes (linked storage "
-                      << startup.linked_storage << " + startup heap "
+                      << -startup.post_startup_free << " bytes (program end "
+                      << startup.program_end << " + startup heap "
                       << startup.minimum_startup_heap << " > effective ceiling "
                       << effective << ").\n";
             std::remove(exe_name.c_str());
             cleanup_temporary_artifacts();
             return show_error("provable startup memory exceeds the selected target");
         }
+        auto room = startup.post_startup_free + int64_t(startup.minimum_startup_heap);
+        if(int64_t(startup.possible_heap) > room)
+            std::cerr << "warning: the arrays and the largest frame use "
+                      << startup.possible_heap << " bytes if all are needed at the same "
+                      << "time, only " << room << " are free.\n";
     }
     try
     {
@@ -1525,7 +1579,8 @@ int main(int argc, char **argv)
         if(memory_report)
         {
             if(memory_report_file.empty())
-                write_memory_report(std::cerr, comp, tgt, final_score, resolved_memtop,
+                write_memory_report(std::cerr, comp, tgt, final_score,
+                                    metrics_label_name, resolved_memtop,
                                     resolved_reserve_top, resolved_run_workspace,
                                     resolved_run_workspace_size);
             else
@@ -1533,7 +1588,8 @@ int main(int argc, char **argv)
                 std::ofstream report(memory_report_file);
                 if(!report)
                     return show_error("can't create memory report '" + memory_report_file + "'");
-                write_memory_report(report, comp, tgt, final_score, resolved_memtop,
+                write_memory_report(report, comp, tgt, final_score,
+                                    metrics_label_name, resolved_memtop,
                                     resolved_reserve_top, resolved_run_workspace,
                                     resolved_run_workspace_size);
             }

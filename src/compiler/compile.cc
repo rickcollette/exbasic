@@ -1852,6 +1852,7 @@ int compiler::compile_file(std::string iname, std::string output_filename,
         frame.routine = function.first;
         frame.size = function.second.frame_size;
         frame.reachable = function.second.reachable;
+        frame.always = function.second.always_called;
         frame.emitted = function.second.emitted;
         auto metrics = routine_metrics.find(function.first);
         if(metrics != routine_metrics.end())
@@ -1890,15 +1891,17 @@ int compiler::compile_file(std::string iname, std::string output_filename,
                 declared_name.back() == '^' || declared_name.back() == '&' ||
                 declared_name.back() == '#' || declared_name.back() == '!'))
                 declared_name.pop_back();
-            bool hidden_temp = name.size() > 1 && name.back() == 'T';
+            // Names of the internal slots start with a number
+            const bool internal = std::isdigit((unsigned char)name[0]);
+            bool hidden_temp = internal && name.back() == 'T';
             for(size_t i = 0; hidden_temp && i + 1 < name.size(); i++)
                 hidden_temp = std::isdigit((unsigned char)name[i]);
             if(hidden_temp)
                 frame.temporary_pool += size;
             std::string storage = hidden_temp ? "temporary" : "local";
-            bool return_destination = name.size() >= 2 && name.back() == 'R' &&
+            bool return_destination = internal && name.back() == 'R' &&
                                       name.find('C') == name.npos;
-            bool return_temporary = name.find('C') != name.npos &&
+            bool return_temporary = internal && name.find('C') != name.npos &&
                                     name.find('R', name.find('C')) != name.npos;
             if(return_destination)
                 storage = "return-destination";
@@ -1949,7 +1952,8 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     }
     for(const auto &array : s.startup_arrays)
         debug_startup_arrays.push_back({array.name, array.type, array.line,
-                                        array.elements, array.bytes, array.known});
+                                        array.elements, array.bytes, array.known,
+                                        array.always});
     for(const auto &buffer : s.bounded_buffers)
     {
         if(frame_locals.count(buffer.first) || external_keys.count(buffer.first))
