@@ -14,6 +14,10 @@ All notable changes to exBASIC are documented here.
 - Reports the right size for word, `LONG` and floating point arrays whose size
   comes from a variable with a known value.
 
+- The compiler no longer overwrites or deletes `.asm` and `.o` files with the
+  name of the program, unless `-keep` or `-c` asks for them. It reports an
+  error if an output file is also an input file.
+
 ## [1.2.5] - 2026-12-03
 
 - Fixed in source patch | High | Target fitting should include provable startup heap allocations |

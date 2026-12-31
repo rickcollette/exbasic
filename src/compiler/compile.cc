@@ -1259,7 +1259,8 @@ static std::string expand_modules(std::vector<src_line> &main_source,
 }
 
 int compiler::compile_module(std::string input_filename, std::string object_filename,
-                             std::string interface_filename, const syntax::sm_list &sl)
+                             std::string interface_filename, const syntax::sm_list &sl,
+                             bool keep_asm)
 {
     std::vector<src_line> source;
     std::vector<std::string> stack;
@@ -1274,7 +1275,8 @@ int compiler::compile_module(std::string input_filename, std::string object_file
     if(!error.empty())
         return show_error(error);
 
-    auto asm_name = os::add_extension(object_filename, ".asm");
+    auto asm_name = keep_asm ? os::add_extension(object_filename, ".asm")
+                             : object_filename + ".module.asm";
     module_objects.clear();
     debug_modules.clear();
     imported_function_signatures.clear();
@@ -1317,11 +1319,18 @@ int compiler::compile_module(std::string input_filename, std::string object_file
     parsed_program_input.clear();
     os::remove_file(temp_source);
     if(compile_status)
+    {
+        if(!keep_asm)
+            os::remove_file(asm_name);
         return compile_status;
+    }
 
     std::vector<std::string> args{"ca65", "-I", os::compiler_path("asminc"),
                                   "-o", object_filename, asm_name};
-    if(os::prog_exec("ca65", args))
+    auto asm_status = os::prog_exec("ca65", args);
+    if(!keep_asm)
+        os::remove_file(asm_name);
+    if(asm_status)
         return show_error("unable to assemble module object '" + object_filename + "'");
     auto object_hash = file_hash(object_filename);
     auto source_hash = file_hash(input_filename);

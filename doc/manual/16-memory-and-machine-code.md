@@ -553,10 +553,9 @@ exbasic game.bas mylib.asm
 You can pass several `.asm` files, and also `.o` object files already
 assembled.  Each one is assembled with CA65 and linked with LD65.
 
-Important: the compiler writes the BASIC program translated to assembly
-to a file with the same name as the BASIC file and the `.asm` extension
-(`game.asm` for `game.bas`).  An assembly module with that name would be
-overwritten: give your modules different names.
+Give your modules names different from the BASIC file: the program `game.bas`
+is translated to `game.asm`, so the compiler reports an error if you also pass
+an assembly module `game.asm`.
 
 ### Exporting symbols
 

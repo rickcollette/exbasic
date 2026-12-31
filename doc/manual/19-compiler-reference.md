@@ -184,6 +184,11 @@ The name applies to the next input file on the command line:
   and links `game.xex`.
 - With `-c`, it names the assembly file: `exbasic -c -o x.asm hello.bas`.
 
+The assembly and object files only get these names with `-keep` or `-c`.
+Otherwise they are temporary files, deleted at the end, and other files with
+the same names are not changed.  The compiler stops with an error if a file it
+would write is one of the input files.
+
 The executable keeps exactly the name given, so `-o GAME.XEX` writes
 `GAME.XEX` even when the target extension is `.xex`.  Without `-o`, the
 executable is named after the first input file with the target extension

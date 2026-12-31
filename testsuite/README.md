@@ -145,6 +145,14 @@ fixed seeds; use more after changing the optimizer, the parser or the runtime:
 A failure shows the seed, the compiler mode and the program.
 
 
+Command line
+------------
+
+`testsuite/cli-tests.py` runs the compiler in temporary folders and checks the
+files it writes, its error messages and its reports.  It is part of
+`make test`.
+
+
 Peephole optimizer coverage
 ---------------------------
 

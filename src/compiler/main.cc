@@ -954,7 +954,7 @@ int main(int argc, char **argv)
         auto interface_name = os::add_extension(base, ".exi");
         std::cerr << "MODULE compile '" << input << "' to '" << object << "' and '"
                   << interface_name << "'\n";
-        return comp.compile_module(input, object, interface_name, tgt.sl());
+        return comp.compile_module(input, object, interface_name, tgt.sl(), keep_temps);
     }
 
     const uint32_t resolved_memtop = memtop_set ? memtop_override : tgt.memtop();
@@ -1007,6 +1007,66 @@ int main(int argc, char **argv)
             temp_files.push_back(metrics_debug_name);
     }
 
+    // The files written must not replace a file given in the command line, nor
+    // each other.
+    {
+        auto normal = [](const std::string &name) {
+            auto path = os::absolute_path(name);
+#ifdef _WIN32
+            for(auto &c : path)
+                c = c == '/' ? '\\' : char(std::tolower((unsigned char)c));
+#endif
+            return path;
+        };
+        std::map<std::string, std::string> outputs;
+        std::map<std::string, std::string> inputs;
+        std::set<std::string> generated;
+        std::string clash;
+        auto add_output = [&](const std::string &name, const std::string &from) {
+            auto path = normal(name);
+            if(clash.empty() && inputs.count(path))
+                clash = "'" + name + "' is an input file, but compiling '" + from +
+                        "' writes a file with the same name";
+            else if(clash.empty() && outputs.count(path))
+                clash = "'" + outputs[path] + "' and '" + from + "' both write '" + name + "'";
+            outputs[path] = from;
+        };
+        for(auto &f : bas_files)
+        {
+            inputs[normal(std::get<0>(f))] = std::get<0>(f);
+            if(!one_step)
+                generated.insert(std::get<1>(f));
+        }
+        // Each BASIC file adds its assembly to the list, find the others
+        for(auto &f : asm_files)
+        {
+            auto g = generated.find(std::get<0>(f));
+            if(g != generated.end())
+                generated.erase(g);
+            else
+                inputs[normal(std::get<0>(f))] = std::get<0>(f);
+        }
+        std::multiset<std::string> objects;
+        for(auto &f : asm_files)
+            objects.insert(std::get<1>(f));
+        for(auto &f : link_files)
+        {
+            auto o = objects.find(f);
+            if(o != objects.end())
+                objects.erase(o);
+            else
+                inputs[normal(f)] = f;
+        }
+        for(auto &f : bas_files)
+            add_output(std::get<1>(f), std::get<0>(f));
+        for(auto &f : asm_files)
+            add_output(std::get<1>(f), std::get<0>(f));
+        if(link_files.size())
+            add_output(exe_name, link_files[0]);
+        if(!clash.empty())
+            return show_error(clash + "; rename one or use -o");
+    }
+
     struct build_artifacts
     {
         int status = 0;
@@ -1016,6 +1076,8 @@ int main(int argc, char **argv)
         std::string debug;
         std::string diagnostic;
         std::vector<std::pair<std::string, std::string>> selected_files;
+        // Assembly and object files, only wanted with "-keep"
+        std::vector<std::pair<std::string, std::string>> intermediate_files;
     };
     auto tagged_name = [](const std::string &name, const std::string &tag) {
         return tag.empty() ? name : name + "." + tag;
@@ -1045,7 +1107,7 @@ int main(int argc, char **argv)
             auto bas_name = std::get<0>(f), final_asm_name = std::get<1>(f);
             auto asm_name = tagged_name(final_asm_name, tag);
             generated_assembly[final_asm_name] = asm_name;
-            result.selected_files.emplace_back(asm_name, final_asm_name);
+            result.intermediate_files.emplace_back(asm_name, final_asm_name);
             auto listing_name = os::add_extension(bas_name, listing_ext);
             std::cerr << (comp.has_parsed_program(bas_name) ? "BAS generate '" : "BAS compile '")
                       << bas_name << "' to '" << asm_name << "'\n";
@@ -1071,7 +1133,7 @@ int main(int argc, char **argv)
             auto final_lst_name = os::add_extension(final_obj_name, ".lst");
             auto lst_name = tagged_name(final_lst_name, tag);
             generated_objects[final_obj_name] = obj_name;
-            result.selected_files.emplace_back(obj_name, final_obj_name);
+            result.intermediate_files.emplace_back(obj_name, final_obj_name);
             if(do_listing)
                 result.selected_files.emplace_back(lst_name, final_lst_name);
 
@@ -1121,6 +1183,7 @@ int main(int argc, char **argv)
                 std::ifstream diagnostic(diagnostic_name, std::ios::binary);
                 result.diagnostic.assign(std::istreambuf_iterator<char>(diagnostic),
                                          std::istreambuf_iterator<char>());
+                diagnostic.close();
                 os::remove_file(diagnostic_name);
             }
             if(e)
@@ -1148,6 +1211,10 @@ int main(int argc, char **argv)
         for(const auto &file : artifacts.selected_files)
             if(!copy_artifact(file.first, file.second))
                 return false;
+        if(keep_temps)
+            for(const auto &file : artifacts.intermediate_files)
+                if(!copy_artifact(file.first, file.second))
+                    return false;
         return true;
     };
     auto cleanup_temporary_artifacts = [&]() {
@@ -1155,14 +1222,6 @@ int main(int argc, char **argv)
             for(const auto &name : temp_files)
                 os::remove_file(name);
     };
-    if(!one_step)
-    {
-        for(const auto &file : bas_files)
-            temp_files.push_back(std::get<1>(file));
-        for(const auto &file : asm_files)
-            temp_files.push_back(std::get<1>(file));
-    }
-
     // By default, build the program with several selections of machine
     // code (all the code possible, the code that runs often, and the code
     // that runs often less the loops where it saves little time), each with
@@ -1335,7 +1394,14 @@ int main(int argc, char **argv)
         optimizer_choice = !comp.native ? "bytecode"
                            : native_mode == 2 ? "native-all"
                                               : "native-hot";
-        e = build().status;
+        // The final names can belong to other files of the user, so they are
+        // only written when the intermediate files are the result.
+        auto single = build(one_step || keep_temps ? "" : "build");
+        e = single.status;
+        if(e == 2)
+            link_failures.push_back(single);
+        else if(!e && !select_artifacts(single))
+            e = 1;
     }
     // The extended instructions add to the number of instructions in the
     // program, so a very big program could go over the limit of 127.  Retry
@@ -1407,10 +1473,13 @@ int main(int argc, char **argv)
                 best_overflow = amount;
             }
         }
-        std::cerr << "All optimizer candidates failed to fit the selected target.\n";
+        const bool too_big = best_overflow != std::numeric_limits<uint64_t>::max();
+        if(too_big)
+            std::cerr << "All optimizer candidates failed to fit the selected target.\n";
         if(best_failure)
             std::cerr << best_failure->diagnostic;
-        std::cerr << "Remedies: reduce code or fixed buffers, choose a higher MEMTOP where the "
+        if(too_big)
+            std::cerr << "Remedies: reduce code or fixed buffers, choose a higher MEMTOP where the "
                      "machine permits it, reduce reserve-top, or select a target with more "
                      "available memory. Use -memory-report on a fitting build for region totals.\n";
         cleanup_temporary_artifacts();

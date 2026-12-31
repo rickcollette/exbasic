@@ -7,17 +7,17 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 11 DONE, 124 TODO.
+Work on branch `updates-implementation`. 12 DONE, 123 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
-| BUG-01 | DONE |  | fix-loop-const.bas; fuzz-tests.py flow programs fail on the old compiler and pass now |
-| BUG-02 | DONE |  | Fixpoint inference, not the stopgap. fix-frame-strings.bas; frame-tests.py keeps the inferred capacities |
-| BUG-03 | TODO |  |  |
+| BUG-01 | DONE | 4baa153 | fix-loop-const.bas; fuzz-tests.py flow programs fail on the old compiler and pass now |
+| BUG-02 | DONE | 4baa153 | Fixpoint inference, not the stopgap. fix-frame-strings.bas; frame-tests.py keeps the inferred capacities |
+| BUG-03 | DONE |  | cli-tests.py: test_user_files_are_kept, test_name_clash. Also removes the .link.log files left on Windows |
 | BUG-04 | TODO |  |  |
-| BUG-05 | DONE |  | fix-less-equal-max.bas |
-| BUG-06 | DONE |  | fix-saddr-bool.bas |
-| BUG-07 | DONE |  | fix-print-channel.bas; samples keep their size |
+| BUG-05 | DONE | 4baa153 | fix-less-equal-max.bas |
+| BUG-06 | DONE | 4baa153 | fix-saddr-bool.bas |
+| BUG-07 | DONE | 4baa153 | fix-print-channel.bas; samples keep their size |
 | BUG-08 | TODO |  |  |
 | BUG-09 | TODO |  |  |
 | BUG-10 | TODO |  |  |
@@ -72,7 +72,7 @@ Work on branch `updates-implementation`. 11 DONE, 124 TODO.
 | BUG-59 | TODO |  |  |
 | BUG-60 | TODO |  |  |
 | BUG-61 | TODO |  |  |
-| BUG-62 | DONE |  | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
+| BUG-62 | DONE | 4baa153 | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
 | BUG-63 | TODO |  |  |
 | BUG-64 | TODO |  |  |
 | BUG-65 | TODO |  |  |
@@ -82,7 +82,7 @@ Work on branch `updates-implementation`. 11 DONE, 124 TODO.
 | INC-03 | TODO |  |  |
 | INC-04 | TODO |  |  |
 | INC-05 | TODO |  |  |
-| INC-06 | DONE |  | frame-tests.py checks WORD, float, UWORD and LONG arrays |
+| INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | TODO |  |  |
 | INC-08 | TODO |  |  |
 | INC-09 | TODO |  |  |
@@ -100,11 +100,11 @@ Work on branch `updates-implementation`. 11 DONE, 124 TODO.
 | DOC-03 | TODO |  |  |
 | DOC-04 | TODO |  |  |
 | TEST-01 | TODO |  |  |
-| TEST-02 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
+| TEST-02 | DONE | e32da48 0637697 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-03 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-05 | TODO |  |  |
-| TEST-06 | DONE |  | testsuite/fuzz-tests.py, in make test: int, long, string, flow and frame programs in 5 modes |
+| TEST-06 | DONE | 4baa153 | testsuite/fuzz-tests.py, in make test: int, long, string, flow and frame programs in 5 modes |
 | MEM-01 | TODO |  |  |
 | MEM-02 | TODO |  |  |
 | MEM-03 | TODO |  |  |

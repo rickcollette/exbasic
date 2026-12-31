@@ -66,6 +66,9 @@ a successful build.  `-keep` preserves them:
 
 - `.asm`: Assembly generated from the BASIC source.
 
+Without `-keep`, these files have temporary names, so other `.asm` and `.o`
+files in the folder are not touched.
+
 Advanced Usage
 ==============
 
@@ -273,7 +276,7 @@ on the `exbasic` command line:
 
     exbasic myprog.bas myasm.asm
 
-This will compile `myprog.bas` to `myprog.asm` and then assemble the two files
+This will compile `myprog.bas` to assembly and then assemble the two files
 together using CA65 and LD65.  You can pass multiple `.asm` (or `.o`) files on
 the command line.  All the files will be assembled and linked together.
 Only one BASIC file can be in a program: add other BASIC files with

@@ -145,7 +145,8 @@ class compiler
     int compile_file(std::string input_filename, std::string output_filename,
                      const syntax::sm_list &sl, std::string listing_filename);
     int compile_module(std::string input_filename, std::string object_filename,
-                       std::string interface_filename, const syntax::sm_list &sl);
+                       std::string interface_filename, const syntax::sm_list &sl,
+                       bool keep_asm);
 
   private:
     std::shared_ptr<parse> parsed_program;

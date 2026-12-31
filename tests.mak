@@ -90,7 +90,7 @@ $(EXBPROF): $(EXBPROF_OBJS) | build/bin
 # Runs the test suite
 .PHONY: test
 test: $(TESTS_STAMP) build/modules/use_math.stamp build/modules/module-validation.stamp \
-      build/doc-tests.stamp build/fuzz-tests.stamp $(RUNTEST)
+      build/doc-tests.stamp build/fuzz-tests.stamp build/cli-tests.stamp $(RUNTEST)
 	$(Q)$(PYTHON) testsuite/version-tests.py
 	$(Q)$(PYTHON) testsuite/frame-tests.py $(abspath $(EXBASIC_HOST)) $(abspath build/compiler)
 	$(Q)$(PYTHON) scripts/test_release_scripts.py
@@ -101,6 +101,11 @@ test: $(TESTS_STAMP) build/modules/use_math.stamp build/modules/module-validatio
 altirra-test: $(EXBASIC_HOST)
 	$(Q)EXBASIC_HOME=$(abspath build/compiler) EXBASIC=$(abspath $(EXBASIC_HOST)) \
 	    python testsuite/altirra-tests.py
+
+# Command line, files written and reports of the compiler
+build/cli-tests.stamp: testsuite/cli-tests.py $(EXBASIC_HOST) $(COMPILER_TARGET) | build
+	$(Q)$(PYTHON) $< $(EXBASIC_HOST) build/compiler
+	@touch $@
 
 # Random programs, compared with a model and with the unoptimized code
 build/fuzz-tests.stamp: testsuite/fuzz-tests.py $(EXBPROF) $(TESTS_DEPS) \
