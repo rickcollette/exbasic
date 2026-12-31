@@ -192,25 +192,15 @@ static unsigned estimate_native_instruction_size(std::string text)
 
 static std::string runtime_helper_for_token(const std::string &token)
 {
-    if(token == "TOK_COPY_STR" || token == "TOK_TEXT_COPY" ||
-       token == "TOK_TEXT_COPY_STR" || token == "TOK_TEXT_CAT" ||
-       token == "TOK_TEXT_CAT_STR" || token == "TOK_TEXT_TO_STRING")
-        return "EXE_COPY_STR";
-    if(token == "TOK_CAT_STR")
-        return "EXE_CAT_STR";
-    if(token == "TOK_TSTR_SET")
-        return "EXE_TSTR_SET";
-    if(token == "TOK_TSTR_ADD")
-        return "EXE_TSTR_ADD";
-    if(token == "TOK_CMP_STR" || token == "TOK_TEXT_CMP")
-        return "EXE_CMP_STR";
-    if(token == "TOK_PRINT_STR" || token == "TOK_PRINT_TEXT")
-        return "EXE_PRINT_STR";
-    if(token == "TOK_STR_IDX")
-        return "EXE_STR_IDX";
-    if(token == "TOK_STRF")
-        return "EXE_STRF";
-    return std::string();
+    // The routines that use many bytes for strings
+    static const std::set<std::string> tokens = {
+        "TOK_COPY_STR",  "TOK_CAT_STR",   "TOK_TSTR_SET",   "TOK_TSTR_ADD",
+        "TOK_CMP_STR",   "TOK_PRINT_STR", "TOK_STR_IDX",    "TOK_TEXT_COPY",
+        "TOK_TEXT_COPY_STR", "TOK_TEXT_CAT", "TOK_TEXT_CAT_STR", "TOK_TEXT_SLICE",
+        "TOK_TEXT_TO_STRING", "TOK_TEXT_CMP", "TOK_PRINT_TEXT", "TOK_STR_LEFT",
+        "TOK_STR_RIGHT", "TOK_STR_MID",   "TOK_STR_UCASE",  "TOK_STR_LCASE",
+        "TOK_STR_LTRIM", "TOK_STR_RTRIM", "TOK_STR_INSTR",  "TOK_STR_MIDSET"};
+    return tokens.count(token) ? "EXE_" + token.substr(4) : std::string();
 }
 
 // Parses one source line
@@ -1837,24 +1827,19 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     for(auto &i : s.used_tokens())
     {
         ofile << "\t.importzp\t" << i << "\n";
-        // The archiver's index in older bundled toolchains can omit newly
-        // added zero-page exports. A normal EXE_* import also selects the
-        // runtime module; the JUMPTAB reference then resolves the token.
-        if(i == "TOK_TEXT_COPY" || i == "TOK_TEXT_COPY_STR" ||
-           i == "TOK_TEXT_CAT" || i == "TOK_TEXT_CAT_STR" ||
-           i == "TOK_TEXT_SLICE" || i == "TOK_TEXT_TO_STRING")
-            ofile << "\t.forceimport\tEXE_COPY_STR\n";
-        else if(i == "TOK_PRINT_TEXT")
-            ofile << "\t.forceimport\tEXE_PRINT_STR\n";
-        else if(i == "TOK_TEXT_CMP")
-            ofile << "\t.forceimport\tEXE_CMP_STR\n";
     }
+    // The stack for the high words of LONG uses the memory of the floating point
+    // stack if possible
+    if(!module_object_mode && !module_needs.fp)
+        ofile << "\t.import long_low_2, long_low_3\n"
+                 "\t.export long_stack_2, long_stack_3\n"
+                 "long_stack_2 = long_low_2\nlong_stack_3 = long_low_3\n";
     if(native_code)
         ofile << "; Native code\n"
                  "\t.importzp\tsptr, saddr, cptr, next_instruction, tmp1, tmp2, tmp3, nat_stk\n"
                  "\t.import\tstack_l, stack_h\n";
     for(auto &h : native_helpers)
-        ofile << "\t.import\t" << h << "\n";
+        ofile << (h == "long_hi" ? "\t.importzp\t" : "\t.import\t") << h << "\n";
     for(const auto &name : imported_function_names)
         ofile << "\t.import\t" << s.label_prefix << name << "\n";
     ofile << ";-----------------------------\n"

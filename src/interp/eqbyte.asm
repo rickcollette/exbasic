@@ -27,21 +27,24 @@
 ; Comparison with a byte constant: AX = AX == immediate byte
 ; ----------------------------------------------------------
 
-        .import         pushAX, EXE_EQ
-        .importzp       cptr
+        .importzp       cptr, next_instruction
 
         .segment        "RUNTIME"
 
 .proc   EXE_EQ_BYTE  ; AX = AX == immediate byte
-        jsr     pushAX
-        dey             ; Y = new stack pointer
-        ldx     #0
-        lda     (cptr,x)
-        inc     cptr
+        ldy     #0
+        cpx     #0
+        bne     no
+        eor     (cptr), y       ; 0 if equal
+        bne     no
+        lda     #1
+        bne     done
+no:     tya
+        tax
+done:   inc     cptr
         bne     :+
         inc     cptr+1
-:
-        jmp     EXE_EQ
+:       jmp     next_instruction
 .endproc
 
         .include "deftok.inc"

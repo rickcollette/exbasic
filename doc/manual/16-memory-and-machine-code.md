@@ -816,7 +816,7 @@ The zero page ($0000 to $00FF) is the fastest memory of the 6502.
 | up to $D3       | Not used by the program                                          |
 | $D4 to $FF      | The OS floating point routines                                   |
 
-`__ZP_LAST__` is in the label file; it is usually between $AB and $B8.
+`__ZP_LAST__` is in the label file; it is usually between $AB and $C2 (`LONG` uses 10 bytes).
 The bytes from there to $D3 are free, for example $CB to $D1, the area
 that Atari BASIC also leaves free.  In an assembly module, reserve zero
 page with `.zeropage` and `.res` instead of choosing fixed addresses: the
@@ -832,8 +832,8 @@ some number conversions.
 | --------------- | ---------------------------------------------------------------- |
 | $0100 to $01FF  | The 6502 stack (cartridges also keep the `USR` address at $0100) |
 | $0200 to $047F  | The OS                                                           |
-| $0480 to $04CF  | The exBASIC integer stack (40 values)                            |
-| $04D0 to $057D  | Not used by exBASIC                                              |
+| $0480 to $04FF  | The exBASIC integer stack (63 values)                            |
+| $0500 to $057D  | The floating point stack, in programs that use floating point; or the high words of the `LONG` values in the stack, in programs that use `LONG` and no floating point. Not used by other programs |
 | $057E to $05FF  | Line buffer: `INPUT`, number conversion, file names, substrings  |
 | $0600 to $067F  | Long substrings (`S$[I, N]` up to 255 characters)                |
 | $0680 to $06EF  | Free                                                             |

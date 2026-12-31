@@ -245,7 +245,24 @@ BASE_AS_SRC=\
     src/interp/clearmem.asm\
     src/interp/absneg.asm\
     src/interp/addsub.asm\
-    src/interp/long.asm\
+    src/interp/longadd.asm\
+    src/interp/longand.asm\
+    src/interp/longbss.asm\
+    src/interp/longcmp.asm\
+    src/interp/longconv.asm\
+    src/interp/longdiv.asm\
+    src/interp/longeq.asm\
+    src/interp/longexor.asm\
+    src/interp/longload.asm\
+    src/interp/longlow.asm\
+    src/interp/longmul.asm\
+    src/interp/longneg.asm\
+    src/interp/longor.asm\
+    src/interp/longprt.asm\
+    src/interp/longstk.asm\
+    src/interp/longstor.asm\
+    src/interp/longsub.asm\
+    src/interp/longvar.asm\
     src/interp/asc.asm\
     src/interp/bitand.asm\
     src/interp/bitexor.asm\
@@ -274,9 +291,7 @@ BASE_AS_SRC=\
     src/interp/frametop.asm\
     src/interp/inc.asm\
     src/interp/jump.asm\
-    src/interp/land.asm\
     src/interp/lnot.asm\
-    src/interp/lor.asm\
     src/interp/move.asm\
     src/interp/mset.asm\
     src/interp/mul.asm\
@@ -296,6 +311,7 @@ BASE_AS_SRC=\
     src/interp/poke.asm\
     src/interp/pop.asm\
     src/interp/print_str.asm\
+    src/interp/print_text.asm\
     src/interp/push.asm\
     src/interp/put.asm\
     src/interp/putbyte.asm\
@@ -304,10 +320,24 @@ BASE_AS_SRC=\
     src/interp/saddrstk.asm\
     src/interp/sgn.asm\
     src/interp/shl8.asm\
-    src/interp/strfunc.asm\
+    src/interp/strcase.asm\
+    src/interp/strfcom.asm\
+    src/interp/strfmove.asm\
+    src/interp/strinstr.asm\
+    src/interp/strleft.asm\
+    src/interp/strltrim.asm\
+    src/interp/strmid.asm\
+    src/interp/strmidst.asm\
+    src/interp/strright.asm\
+    src/interp/strrtrim.asm\
     src/interp/strindex.asm\
     src/interp/strref.asm\
     src/interp/strtmp.asm\
+    src/interp/textcat.asm\
+    src/interp/textcmp.asm\
+    src/interp/textcopy.asm\
+    src/interp/textslice.asm\
+    src/interp/textstr.asm\
     src/interp/ushl.asm\
     src/interp/usr.asm\
     src/interp/uword.asm\

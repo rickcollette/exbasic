@@ -24,20 +24,46 @@
 ; linked into a combine executable.)
 
 
-; Logical OR
-; ----------
+; Conversion of TEXT to a string
+; ------------------------------
 
-        .import         stack_l
-        .importzp       next_ins_incsp
+        .import         get_pointers
+        .importzp       move_source, move_dest, move_loop, string_capacity
+        .importzp       next_instruction
 
         .segment        "RUNTIME"
 
-.proc   EXE_L_OR  ; A = A | (SP+)
-        ora     stack_l, y
-        jmp     next_ins_incsp
+; The destination is the string variable selected by SADDR, the value is cut to
+; its capacity.
+.proc   EXE_TEXT_TO_STRING
+        jsr     get_pointers
+        ldy     #1
+        lda     (move_source), y
+        bne     use_capacity           ; source length >= 256
+        dey
+        lda     (move_source), y
+        cmp     string_capacity
+        bcc     length_ready
+use_capacity:
+        lda     string_capacity
+length_ready:
+        ldy     #0
+        sta     (move_dest), y
+        tay
+        beq     text_to_string_done
+        ; move_loop copies offsets Y..1. TEXT data starts at source+2, so
+        ; source+1 gives its first byte offset 1 just like a Pascal string.
+        inc     move_source
+        bne     :+
+        inc     move_source+1
+:       jsr     move_loop
+text_to_string_done:
+        lda     move_dest
+        ldx     move_dest+1
+        jmp     next_instruction
 .endproc
 
         .include "deftok.inc"
-        deftoken "L_OR"
+        deftoken "TEXT_TO_STRING"
 
 ; vi:syntax=asm_ca65

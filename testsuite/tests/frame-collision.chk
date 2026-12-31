@@ -1,5 +1,6 @@
 Name: Downward call frames detect collision with the upward heap
 Test: run
+Exit: error
 Options: -memtop:24575
 Output:
 Start

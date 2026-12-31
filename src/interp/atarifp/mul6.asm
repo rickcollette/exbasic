@@ -33,23 +33,6 @@
 
 .proc   EXE_MUL6 ; AX = AX * 6 (UNSIGNED)
 
-.if 0
-        stx tmp1+1      ; 3     2
-        asl             ; 2     1
-        sta tmp1        ; 3     2
-        rol tmp1+1      ; 5     2
-        ldx tmp1+1      ; 3     2
-        asl             ; 2     1
-        rol tmp1+1      ; 5     2
-        adc tmp1        ; 3     2
-        tay             ; 2     1
-        txa             ; 2     1
-        adc tmp1+1      ; 3     2
-        tax             ; 2     1
-        tya             ; 2 =37 1 =20
-        jmp     next_instruction
-.endif
-
         sta tmp1        ; 3     2
         stx tmp1+1      ; 3     2
         asl             ; 2     1

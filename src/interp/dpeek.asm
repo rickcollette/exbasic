@@ -27,8 +27,11 @@
 ; Reads a 16-bit value from an address
 ; ------------------------------------
 
-        .import         get_op_var, pushAX
-        .importzp       next_instruction, tmp1
+        .import         pushAX
+        .importzp       next_instruction, tmp1, cptr
+.ifdef NO_SMCODE
+        .import         get_op_var
+.endif
 
         .segment        "RUNTIME"
 
@@ -37,7 +40,23 @@
 .endproc        ; Fall through
 
 .proc   EXE_VAR_LOAD  ; AX = value of variable
+.ifdef NO_SMCODE
         jsr     get_op_var
+.else
+        ; The same as get_op_var, it is the most used instruction
+        ldy     #1
+        lda     (cptr), y
+        tax
+        dey
+        lda     (cptr), y
+        ldy     cptr
+        cpy     #254
+        iny
+        iny
+        sty     cptr
+        bcc     EXE_DPEEK
+        inc     cptr+1
+.endif
 .endproc        ; Fall through:
 
 .proc   EXE_DPEEK  ; AX = PEEK(AX) + 256 * PEEK(AX+1)

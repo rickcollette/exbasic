@@ -1,5 +1,6 @@
 Name: BREAK key
 Test: run
+Exit: error
 Output:
 Start
 

@@ -1,5 +1,6 @@
 Name: Test for out of memory error
 Test: run
+Exit: error
 Output:
 Start
 Ok

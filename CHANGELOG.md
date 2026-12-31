@@ -51,6 +51,12 @@ All notable changes to exBASIC are documented here.
 - `NOPEN` does not change the memory after a full `STRING(n)`.
 - The two bytes of `RAND` are independent, one bit was repeated.
 - Floating point comparisons are about 30% faster and can't overflow.
+- Programs only include the routines they use of strings, `TEXT` and `LONG`: a
+  program with strings is about 800 bytes smaller, one with `LONG` about 1,100.
+- `LONG` values print 7 times faster, multiply 4 times faster and divide 3 times
+  faster. Copying `TEXT`, `RIGHT$`, `MID$` and `LTRIM$` are also faster.
+- `LONG` uses 10 bytes of page zero, below $CB, and, without floating point,
+  $0500 to $057D.
 - The memory report gives the real free memory, it was about 8 KB too high, and
   describes the program written. The recursion estimate includes the limit of
   the 6502 stack.

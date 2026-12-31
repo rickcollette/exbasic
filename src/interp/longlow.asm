@@ -24,20 +24,20 @@
 ; linked into a combine executable.)
 
 
-; Logical AND
-; -----------
+; Stack for the high words of LONG, in the place of the floating point stack
+; --------------------------------------------------------------------------
+;
+; The compiler selects this one in programs without floating point.
 
-        .import         stack_l
-        .importzp       next_ins_incsp
+        .export         long_low_2, long_low_3
+
+        .include        "stack.inc"
+
+long_low_2      = long_stack_start
+long_low_3      = long_stack_start + STACK_SIZE - 1
 
         .segment        "RUNTIME"
 
-.proc   EXE_L_AND  ; A = A & (SP+)
-        and     stack_l, y
-        jmp     next_ins_incsp
-.endproc
 
-        .include "deftok.inc"
-        deftoken "L_AND"
 
 ; vi:syntax=asm_ca65

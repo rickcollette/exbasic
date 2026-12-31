@@ -40,19 +40,19 @@
         ; Reads a relocatable variable address from the opcode stream and
         ; returns it in AX.  Variable operands are little-endian words.
 .proc   get_op_var
-        ldy     #0
-        lda     (cptr), y
-        pha
-        iny
+        ldy     #1
         lda     (cptr), y
         tax
-        clc
-        lda     cptr
-        adc     #2
-        sta     cptr
-        bcc     :+
-        inc     cptr+1
-:       pla
+        dey
+        lda     (cptr), y
+        ldy     cptr
+        cpy     #254
+        iny
+        iny
+        sty     cptr
+        bcs     :+
+        rts
+:       inc     cptr+1
         rts
 .endproc
 

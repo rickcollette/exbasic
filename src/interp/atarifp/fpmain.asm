@@ -39,10 +39,11 @@ fptr:   .res    1
         ; DEG/RAD flag
 DEGFLAG:        .res    1
 
-        ; Floating point stack, 16 * 6 = 96 bytes, at $500-$55F, after the
-        ; integer stack.
-FPSTK_SIZE = 16
-fpstk_0 =       $500
+        .include "stack.inc"
+
+        ; Floating point stack
+FPSTK_SIZE = FP_STACK_SIZE
+fpstk_0 =       fp_stack_start
 fpstk_1 =       fpstk_0 + FPSTK_SIZE
 fpstk_2 =       fpstk_1 + FPSTK_SIZE
 fpstk_3 =       fpstk_2 + FPSTK_SIZE

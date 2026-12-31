@@ -39,7 +39,7 @@ TOKENS {
  TOK_PEEK, TOK_DPEEK, TOK_BYTE_PEEK
  TOK_TIME, TOK_RAND
  # Boolean operators
- TOK_L_NOT, TOK_L_OR, TOK_L_AND
+ TOK_L_NOT
  # Comparisons
  TOK_LT, TOK_GT, TOK_NEQ, TOK_EQ, TOK_EQ_BYTE
  # Convert from int to bool
@@ -62,9 +62,12 @@ TOKENS {
  TOK_DIM, TOK_USHL
  # Strings
  TOK_COPY_STR, TOK_VAL, TOK_CMP_STR, TOK_INT_STR, TOK_STR_IDX, TOK_CAT_STR, TOK_CHR, TOK_STR_REF
+ # String functions
+ TOK_STR_LEFT, TOK_STR_RIGHT, TOK_STR_MID, TOK_STR_UCASE, TOK_STR_LCASE, TOK_STR_LTRIM
+ TOK_STR_RTRIM, TOK_STR_INSTR, TOK_STR_MIDSET
  # String concatenation with "+"
  TOK_TSTR_SET, TOK_TSTR_ADD
- TOK_ASC, TOK_UINT_STR, TOK_VAL_DPOKE, TOK_VAL_POKE, TOK_STRF, TOK_DIM_CHK, TOK_SC_AND, TOK_SC_OR
+ TOK_ASC, TOK_UINT_STR, TOK_VAL_DPOKE, TOK_VAL_POKE, TOK_DIM_CHK, TOK_SC_AND, TOK_SC_OR
  TOK_PAUSE
  # USR, calls ML routine
  TOK_USR_ADDR, TOK_USR_PARAM, TOK_USR_CALL
@@ -196,7 +199,7 @@ INT_FUNCTIONS: integer variable or function
         "Len"    STR_EXPR emit TOK_PEEK # First byte of string is the length
         "Val"    STR_EXPR emit TOK_VAL
         "ASc"    STR_EXPR emit TOK_ASC
-        "INSTR(" STR_EXPR EMIT_PUSH "," STR_EXPR EMIT_PUSH INSTR_START ")" emit { TOK_STRF, 7 }
+        "INSTR(" STR_EXPR EMIT_PUSH "," STR_EXPR EMIT_PUSH INSTR_START ")" emit TOK_STR_INSTR
 
 # Copies a string expression to a hidden string variable
 STR_COPY: string expression
@@ -331,13 +334,13 @@ STRING_FUNCTIONS:
         "\"" emit TOK_CSTRING E_CONST_STRING
         # String functions: the argument is copied to a hidden string, that
         # the function changes
-        "LEFT$("  STR_COPY emit TOK_PUSH "," EXPR ")" emit { TOK_STRF, 0 }
-        "RIGHT$(" STR_COPY emit TOK_PUSH "," EXPR ")" emit { TOK_STRF, 1 }
-        "MID$("   STR_COPY emit TOK_PUSH "," EXPR EMIT_PUSH MID_COUNT ")" emit { TOK_STRF, 2 }
-        "UCASE$(" STR_COPY ")" emit { TOK_STRF, 3 }
-        "LCASE$(" STR_COPY ")" emit { TOK_STRF, 4 }
-        "LTRIM$(" STR_COPY ")" emit { TOK_STRF, 5 }
-        "RTRIM$(" STR_COPY ")" emit { TOK_STRF, 6 }
+        "LEFT$("  STR_COPY emit TOK_PUSH "," EXPR ")" emit TOK_STR_LEFT
+        "RIGHT$(" STR_COPY emit TOK_PUSH "," EXPR ")" emit TOK_STR_RIGHT
+        "MID$("   STR_COPY emit TOK_PUSH "," EXPR EMIT_PUSH MID_COUNT ")" emit TOK_STR_MID
+        "UCASE$(" STR_COPY ")" emit TOK_STR_UCASE
+        "LCASE$(" STR_COPY ")" emit TOK_STR_LCASE
+        "LTRIM$(" STR_COPY ")" emit TOK_STR_LTRIM
+        "RTRIM$(" STR_COPY ")" emit TOK_STR_RTRIM
         # Or a string function
         "CHR$" T_EXPR emit TOK_CHR
         "STR$" "(" FRE_TERM ")" emit TOK_UINT_STR
@@ -609,7 +612,7 @@ STATEMENT: statement
         "EXit" emit TOK_JUMP E_EXIT_LOOP
         "POSition" POSITION
         "DIm" DIM_VAR DIM_MORE
-        "MID$(" STR_VAR_PTR EMIT_PUSH "," EXPR EMIT_PUSH MID_COUNT EMIT_PUSH ")" EQUAL STR_EXPR emit { TOK_STRF, 8 }
+        "MID$(" STR_VAR_PTR EMIT_PUSH "," EXPR EMIT_PUSH MID_COUNT EMIT_PUSH ")" EQUAL STR_EXPR emit TOK_STR_MIDSET
         "PAuse" PAUSE_OPT emit TOK_PAUSE
         "INC" VAR_WORD_LVALUE_SADDR emit TOK_INC
         "DEc" VAR_WORD_LVALUE_SADDR emit TOK_DEC

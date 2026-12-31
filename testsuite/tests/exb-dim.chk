@@ -1,5 +1,6 @@
 Name: Bad DIM size at runtime
 Test: run
+Exit: error
 Output:
 Before
 

@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 82 DONE, 53 TODO.
+Work on branch `updates-implementation`. 101 DONE, 34 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -42,12 +42,12 @@ Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 | BUG-29 | DONE | 25f8030 | err-const-result.bas |
 | BUG-30 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-31 | TODO |  |  |
-| BUG-32 | DONE |  | test fix-nopen-full |
+| BUG-32 | DONE | dbc2126 | test fix-nopen-full |
 | BUG-33 | DONE | 25f8030 | err-div-const.bas |
 | BUG-34 | DONE | 25f8030 | err-common-blob.bas |
 | BUG-35 | DONE | 25f8030 | err-two-dots.bas |
-| BUG-36 | DONE |  | cli-tests listings; all 183 programs give the same code from -l and -ls |
-| BUG-37 | DONE |  | cli-tests unused strings |
+| BUG-36 | DONE | dbc2126 | cli-tests listings; all 183 programs give the same code from -l and -ls |
+| BUG-37 | DONE | dbc2126 | cli-tests unused strings |
 | BUG-38 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-39 | DONE | bd91315 | cli-tests.py module variables, fails before |
 | BUG-40 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
@@ -60,8 +60,8 @@ Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 | BUG-47 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-48 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-49 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| BUG-50 | DONE |  | Altirra: repeated bit in 319 of 400 values before, 188 now |
-| BUG-51 | DONE |  | FP_CMP compares the bytes, no subtraction. The ROM of Altirra gave the right result before, so the failure was not reproduced; test fix-fp-compare |
+| BUG-50 | DONE | dbc2126 | Altirra: repeated bit in 319 of 400 values before, 188 now |
+| BUG-51 | DONE | dbc2126 | FP_CMP compares the bytes, no subtraction. The ROM of Altirra gave the right result before, so the failure was not reproduced; test fix-fp-compare |
 | BUG-52 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-53 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
 | BUG-54 | TODO |  |  |
@@ -73,9 +73,9 @@ Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 | BUG-60 | DONE | bd91315 | EXE_END writes $40 to NMIEN, used by BREAK and errors. By inspection, NMIEN can't be read back |
 | BUG-61 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-62 | DONE | 4baa153 | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
-| BUG-63 | DONE |  | test fix-byref-empty |
+| BUG-63 | DONE | dbc2126 | test fix-byref-empty |
 | BUG-64 | DONE | 25f8030 | fix-number-values.bas |
-| BUG-65 | DONE |  | test fix-for-address |
+| BUG-65 | DONE | dbc2126 | test fix-for-address |
 | BUG-66 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | INC-01 | TODO |  |  |
 | INC-02 | TODO |  |  |
@@ -85,15 +85,15 @@ Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
 | INC-08 | DONE | 3e5e676 | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
-| INC-09 | TODO |  |  |
-| INC-10 | TODO |  |  |
-| INC-11 | TODO |  |  |
-| INC-12 | TODO |  |  |
+| INC-09 | DONE |  | long.asm replaced by 15 objects; less_ab gone |
+| INC-10 | DONE |  | land.asm, lor.asm and their native branches removed; coverage 120/120 |
+| INC-11 | DONE |  | EXE_DUP and the disabled block of MUL6 removed |
+| INC-12 | DONE |  | src/stack.inc defines the stacks, with asserts of their limits |
 | INC-13 | TODO |  |  |
 | INC-14 | TODO |  |  |
 | INC-15 | DONE | bd91315 | xframe.asm removed |
 | INC-16 | DONE | bd91315 | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
-| INC-17 | TODO |  |  |
+| INC-17 | DONE |  | exbtest reads sptr and STACK_ENTRIES from the labels; Exit: error key |
 | INC-18 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | DOC-01 | TODO |  |  |
 | DOC-02 | TODO |  |  |
@@ -105,19 +105,19 @@ Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 | TEST-04 | DONE | e32da48 | exbtest builds every program with the full driver too, and compile errors must come from the compiler |
 | TEST-05 | DONE | bd91315 | MEMTOP and error 147 per mode, lines, fill, directory; emu-*.bas, pixels compared with Altirra |
 | TEST-06 | DONE | 4baa153 | testsuite/fuzz-tests.py, in make test: int, long, string, flow and frame programs in 5 modes |
-| MEM-01 | TODO |  |  |
+| MEM-01 | DONE |  | string program 2092 to 1291 bytes; hello 734 to 659 |
 | MEM-02 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
-| MEM-03 | TODO |  |  |
-| MEM-04 | TODO |  |  |
+| MEM-03 | DONE |  | small LONG program 2507 to 1346 bytes |
+| MEM-04 | DONE |  | nine objects and tokens instead of STRF |
 | MEM-05 | TODO |  |  |
 | MEM-06 | DONE | bd91315 | blob-io sample 6121 to 2033 bytes |
 | MEM-07 | TODO |  |  |
 | MEM-08 | TODO |  |  |
 | MEM-09 | TODO |  |  |
 | MEM-10 | TODO |  |  |
-| MEM-11 | TODO |  |  |
-| MEM-12 | TODO |  |  |
-| MEM-13 | TODO |  |  |
+| MEM-11 | DONE |  | in longload.asm |
+| MEM-12 | DONE |  | high words at $0500-$057D without floating point, not in the cassette buffer (C: uses it) |
+| MEM-13 | DONE |  | work variables in page zero or BSS |
 | MEM-14 | DONE | bd91315 | io_reset shared |
 | MEM-15 | TODO |  |  |
 | MEM-16 | TODO |  |  |
@@ -125,13 +125,13 @@ Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 | CPU-01 | TODO |  |  |
 | CPU-02 | TODO |  |  |
 | CPU-03 | TODO |  |  |
-| CPU-04 | TODO |  |  |
-| CPU-05 | TODO |  |  |
-| CPU-06 | TODO |  |  |
-| CPU-07 | TODO |  |  |
-| CPU-08 | TODO |  |  |
-| CPU-09 | TODO |  |  |
-| CPU-10 | TODO |  |  |
+| CPU-04 | DONE |  | TEXT benchmark 1575335 to 703369 cycles |
+| CPU-05 | DONE |  | PRINT of 1234567L about 26000 to 3650 cycles (BCD) |
+| CPU-06 | DONE |  | 1234567L*7L 2385 to 540 cycles; divide 4180 to 1240 |
+| CPU-07 | DONE |  | RIGHT$ of 60 characters, with assignment: 4960 to 3550 cycles |
+| CPU-08 | DONE |  | with CPU-09 and 10: loop with byte comparisons 684862 to 621808 cycles without native code |
+| CPU-09 | DONE |  | see CPU-08 |
+| CPU-10 | DONE |  | see CPU-08 |
 | CPU-11 | TODO |  |  |
 | CPU-12 | TODO |  |  |
 | CPU-13 | TODO |  |  |
@@ -142,9 +142,9 @@ Work on branch `updates-implementation`. 82 DONE, 53 TODO.
 | CPU-18 | TODO |  |  |
 | CPU-19 | TODO |  |  |
 | CPU-20 | TODO |  |  |
-| CPU-21 | TODO |  |  |
+| CPU-21 | DONE |  | 10 bytes, highest use $C1; $CB-$D1 still free |
 | CPU-22 | TODO |  |  |
-| CPU-23 | DONE |  | 1103 to 770 cycles per comparison, 37 bytes more |
+| CPU-23 | DONE | dbc2126 | 1103 to 770 cycles per comparison, 37 bytes more |
 | CPU-24 | TODO |  |  |
 
 <!-- /progress -->

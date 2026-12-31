@@ -1,5 +1,6 @@
 Name: USR arguments check the CPU stack
 Test: run
+Exit: error
 Output:
 1
 1

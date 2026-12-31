@@ -1,5 +1,6 @@
 Name: Division of constants by zero stops the program
 Test: run
+Exit: error
 Output:
 A
 

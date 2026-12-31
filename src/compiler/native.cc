@@ -129,7 +129,7 @@ class native_gen
             "TOK_BIT_AND",     "TOK_BIT_OR",      "TOK_BIT_EXOR",   "TOK_USHL",
             "TOK_SHL8",        "TOK_EQ",          "TOK_NEQ",        "TOK_LT",
             "TOK_GT",          "TOK_EQ_BYTE",     "TOK_COMP_0",     "TOK_L_NOT",
-            "TOK_L_AND",       "TOK_L_OR",        "TOK_PEEK",       "TOK_DPEEK",
+            "TOK_PEEK",        "TOK_DPEEK",
             "TOK_POKE",        "TOK_DPOKE",       "TOK_POKE_AX_BYTE", "TOK_BYTE_PEEK",
             "TOK_BYTE_POKE",   "TOK_NUM_POKE",    "TOK_INC",        "TOK_DEC",
             "TOK_INCVAR",      "TOK_DECVAR",      "TOK_JUMP",       "TOK_CJUMP",
@@ -542,7 +542,10 @@ class native_gen
             {"TOK_FP_EXP", 30000},    {"TOK_FP_EXP10", 30000},  {"TOK_FP_LOG", 30000},
             {"TOK_FP_LOG10", 30000},  {"TOK_FP_SIN", 30000},    {"TOK_FP_COS", 30000},
             {"TOK_FP_ATN", 30000},    {"TOK_FP_STR", 4000},     {"TOK_FP_VAL", 4000},
-            {"TOK_STRF", 4000},       {"TOK_VAL", 600},         {"TOK_INT_STR", 500},
+            {"TOK_STR_LEFT", 200},    {"TOK_STR_RIGHT", 800},   {"TOK_STR_MID", 800},
+            {"TOK_STR_UCASE", 1500},  {"TOK_STR_LCASE", 1500},  {"TOK_STR_LTRIM", 800},
+            {"TOK_STR_RTRIM", 300},   {"TOK_STR_INSTR", 1500},  {"TOK_STR_MIDSET", 800},
+            {"TOK_VAL", 600},         {"TOK_INT_STR", 500},
             {"TOK_UINT_STR", 500},    {"TOK_CAT_STR", 300},     {"TOK_COPY_STR", 300},
             {"TOK_CMP_STR", 200},     {"TOK_STR_IDX", 150},     {"TOK_CHR", 150},
             {"TOK_TSTR_ADD", 300},    {"TOK_TSTR_SET", 200},    {"TOK_ASC", 80},
@@ -1104,7 +1107,7 @@ class native_gen
             "TOK_PUSH_NUM", "TOK_PUSH_VAR_LOAD", "TOK_PUSH_VAR_ADD_VAR"};
         static const std::set<std::string> users = {
             "TOK_ADD", "TOK_SUB", "TOK_BIT_AND", "TOK_BIT_OR", "TOK_BIT_EXOR", "TOK_EQ",
-            "TOK_NEQ", "TOK_LT",  "TOK_GT",      "TOK_L_AND",  "TOK_L_OR",     "TOK_POP"};
+            "TOK_NEQ", "TOK_LT",  "TOK_GT",      "TOK_POP"};
         static const std::set<std::string> neutral = {
             "TOK_0",        "TOK_1",        "TOK_BYTE",      "TOK_NUM",       "TOK_VAR_LOAD",
             "TOK_VAR_ADDR", "TOK_VAR_STORE", "TOK_VAR_STORE_0", "TOK_VAR_SADDR", "TOK_SADDR",
@@ -2281,17 +2284,6 @@ class native_gen
         }
         else if(t == "TOK_L_NOT")
             a("eor\t#1");
-        else if((t == "TOK_L_AND" || t == "TOK_L_OR") && vdepth)
-        {
-            vdepth--;
-            a(std::string(t == "TOK_L_AND" ? "and" : "ora") + "\t" + slot(vdepth, false));
-        }
-        else if(t == "TOK_L_AND" || t == "TOK_L_OR")
-        {
-            a("ldy\tsptr");
-            a(std::string(t == "TOK_L_AND" ? "and" : "ora") + "\tstack_l, y");
-            a("inc\tsptr");
-        }
         else if(t == "TOK_POKE")
         {
             a("ldy\t#0");

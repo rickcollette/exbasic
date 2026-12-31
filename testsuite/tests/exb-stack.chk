@@ -1,5 +1,6 @@
 Name: Stack overflow
 Test: run
+Exit: error
 Output:
 Start
 

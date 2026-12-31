@@ -1,5 +1,6 @@
 Name: Check memory runtime error
 Test: run
+Exit: error
 Output:
 Start
 Ok

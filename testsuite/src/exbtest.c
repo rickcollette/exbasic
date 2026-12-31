@@ -136,6 +136,36 @@ static const char *const atascii_utf8[256] = {
                     "𝘅", "𝘆", "𝘇", "♠", "|", "⇱", "◀", "▶"
 };
 
+// Address of the expression stack pointer and its value with the stack empty,
+// from the labels of the last linked program.  They are part of the runtime
+// library, so they are the same in all the programs.
+static int sptr_address = -1, stack_entries = -1;
+
+// Reads the labels written by the linker, and deletes the file
+static int read_stack_labels(const char *fname)
+{
+    FILE *f = fopen(fname, "r");
+    char line[512], name[256];
+    unsigned value;
+    sptr_address = stack_entries = -1;
+    if (!f)
+        return -1;
+    while (fgets(line, sizeof(line), f))
+        if (sscanf(line, "al %x .%255s", &value, name) == 2)
+        {
+            if (!strcmp(name, "sptr"))
+                sptr_address = value;
+            else if (!strcmp(name, "STACK_ENTRIES"))
+                stack_entries = value;
+        }
+    fclose(f);
+    unlink(fname);
+    return sptr_address < 0 || stack_entries < 0 ? -1 : 0;
+}
+
+// The current test ends with a runtime error, with values still on the stack
+static int exit_with_error;
+
 // Runs atari XEX file capturing the output
 static int run_atari_prog(const char *progname, char *output, size_t *output_len,
                           const char *input, size_t input_len, uint64_t max_cycles,
@@ -205,21 +235,9 @@ static int run_atari_prog(const char *progname, char *output, size_t *output_len
         free(s);
         return -1;
     }
-    // Return the current value of the interpreter stack, used to check for stack errors
-    // TODO: this should depend on actual compiled value, we currently expect the
-    //       value to be constant.
-    int x = 0x40 != (sim65_get_byte(s, 0x8E) & 0xFF);
-    // A runtime error ends the program where it happens, with values still
-    // on the stack: no check after "ERROR- n" (the last line of the output)
-    {
-        size_t p = str_out_pos;
-        if (p && str_out[p - 1] == '\n')
-            p--;
-        while (p && str_out[p - 1] >= '0' && str_out[p - 1] <= '9')
-            p--;
-        if (p >= 7 && !memcmp(str_out + p - 7, "ERROR- ", 7))
-            x = 0;
-    }
+    // Check the expression stack, it must be empty at the end
+    int sptr = sim65_get_byte(s, sptr_address) & 0xFF;
+    int x = !exit_with_error && sptr != stack_entries;
     // Read the OS cursor variables before freeing the simulator.
     if (out_row)
         *out_row = sim65_get_byte(s, ROWCRS);
@@ -230,8 +248,8 @@ static int run_atari_prog(const char *progname, char *output, size_t *output_len
     *output_len = str_out_pos;
     free(s);
     if (x)
-        fprintf(stderr, "%s: simulator stack invalid at exit: %d.\n",
-                progname, x);
+        fprintf(stderr, "%s: stack pointer is $%02x at exit, expected $%02x.\n",
+                progname, sptr, stack_entries);
     return x;
 }
 
@@ -596,8 +614,8 @@ static int compile_cross(const char *basname, const char *asmname,
 
         // Now, link to XEX / ROM
         free(cmd);
-        if (asprintf(&cmd, "%s -C %s/%s -o %s %s %s %s/%s", ld65_path, eb_lib_path,
-                     cfg, outname, objname, linker_objects, eb_lib_path, libs) < 0)
+        if (asprintf(&cmd, "%s -C %s/%s -o %s -Ln %s.lbl %s %s %s/%s", ld65_path,
+                     eb_lib_path, cfg, outname, outname, objname, linker_objects, eb_lib_path, libs) < 0)
         {
             fprintf(stderr, "%s: memory error.\n", asmname);
             goto xit;
@@ -609,6 +627,12 @@ static int compile_cross(const char *basname, const char *asmname,
         {
             fprintf(stderr, "%s: link error: '%s'\n", objname, out);
             goto xit;
+        }
+        strcpy(out, outname);
+        if (read_stack_labels(strcat(out, ".lbl")))
+        {
+            fprintf(stderr, "%s: no stack labels in the linked program\n", outname);
+            e = -1;
         }
     }
 
@@ -876,12 +900,15 @@ int exbtest(const char *fname)
      *   ERROR: The expected error from compiler (optional)
      *   MAX-CYCLES: The maximum number of cycles to wait for program termination.
      *               (if not given, use 20_000_000.
+     *   EXIT: "error" if the program ends with a runtime error: the check of the
+     *         stack at the end is not done (optional)
      *   INPUT:
      *   Optional input, up to a line with only a '.'.
      *   OUTPUT:
      *   The expected output, up to the end of the file.
      */
     char *name = 0, *expected_out = 0, *input_buf = 0, *error_data = 0, *options_data = 0;
+    exit_with_error = 0;
     char *objects_data = 0;
     // Expected content of files written during the run
     struct file_check checks[16];
@@ -990,6 +1017,15 @@ int exbtest(const char *fname)
                 return -1;
             }
             exists[nexists++] = strdup(buf);
+        }
+        else if (!strcasecmp(key, "exit"))
+        {
+            if (strcasecmp(buf, "error"))
+            {
+                fprintf(stderr, "%s:%d: error, invalid value for exit '%s'\n", fname, line, buf);
+                return -1;
+            }
+            exit_with_error = 1;
         }
         else if (!strcasecmp(key, "options"))
             options_data = strdup(buf);

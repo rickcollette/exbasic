@@ -58,6 +58,7 @@ the header are comments.  Recognised keys:
 | `Max-cycles:`   | Cycle limit for the simulator (default 20 000 000).            |
 | `Error:`        | Expected compiler error message (for `error` tests), a substring of the compiler output. |
 | `Error-pos:`    | Expected error location as `line:column`.                      |
+| `Exit:`         | `error` if the program ends with a runtime error. Such a program keeps values in the integer stack; the others must leave it empty. |
 | `Input:`        | Keystrokes fed to the running program (section, terminated by `.`). |
 | `Output:`       | Expected captured output stream (rest of file, exact match).   |
 | `Exists:`       | Filename that must exist after the run.                        |

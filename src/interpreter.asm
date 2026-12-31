@@ -54,6 +54,7 @@
         .import         __JUMPTAB_RUN__
 
         .include "target.inc"
+        .include "stack.inc"
 
         .zeropage
 tmp1:   .res    2
@@ -71,18 +72,11 @@ PRINT_COLOR:
         .res    1
 
 
-        ; Integer stack, 64 * 2 = 128 bytes, at $480-$4FF.  The floating
-        ; point stack follows it, at $500 (see fpmain.asm).
-.define STACK_SIZE      64
-STACK_ENTRIES = STACK_SIZE
-
-        ; TODO: this should be in a header or configuration file:
-stack_start = $480
-
-        ; Our execution stack 64 words max, aligned for maximum speed
+        ; Our execution stack, see stack.inc
 stack_l =       stack_start
 stack_h =       stack_start + STACK_SIZE
 stack_end =     stack_h + STACK_SIZE
+STACK_ENTRIES = STACK_SIZE
 
 ;----------------------------------------------------------------------
 
@@ -204,14 +198,6 @@ pushAXsp:
 overflow:
         jmp     err_stack
 .endproc
-
-;.proc   EXE_DUP
-;        jsr     pushAX
-;        lda     stack_l-1, y
-;        ldx     stack_h-1, y
-;        jmp     next_instruction
-;.endproc
-
 
         ; Manually define TOK_END to ensure it is token 0
         .segment "JUMPTAB"

@@ -2493,17 +2493,15 @@ static int string_flow(const parse &s, const std::vector<codew> &code, size_t be
             auto bound = pushed_string_bound(code, i);
             value = bound >= 0 ? std::min(bound, 255) : -1;
         }
-        else if(tok == "TOK_STRF" && i + 1 < end && code[i + 1].is_byte())
+        else if(tok == "TOK_STR_LEFT" || tok == "TOK_STR_RIGHT" || tok == "TOK_STR_MID")
         {
-            // LEFT$, RIGHT$ and MID$ return at most the given characters.
-            // Case conversion and trimming can't enlarge a string.
-            auto function = code[i + 1].get_val();
-            auto bound = function <= 2 ? pushed_string_bound(code, i) : -1;
-            if(function <= 2)
-                value = bound >= 0 ? std::min(bound, 255) : -1;
-            else if(function > 6)
-                value = -1;
+            // At most the given characters.  Case conversion and trimming can't
+            // enlarge a string.
+            auto bound = pushed_string_bound(code, i);
+            value = bound >= 0 ? std::min(bound, 255) : -1;
         }
+        else if(tok == "TOK_STR_INSTR" || tok == "TOK_STR_MIDSET")
+            value = -1;
         else if(tok == "TOK_CHR")
             value = 1;
         else if(tok == "TOK_INT_STR" || tok == "TOK_UINT_STR")
