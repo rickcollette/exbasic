@@ -59,6 +59,8 @@ static const char *eb_compiler       = "build" PATH_SEP "bin" PATH_SEP "exbasic"
 static const char *ca65_path         = "build" PATH_SEP "bin" PATH_SEP "ca65";
 static const char *ld65_path         = "build" PATH_SEP "bin" PATH_SEP "ld65";
 static const char *eb_lib_path       = "build/compiler";
+// Folder with the complete compiler: driver, tools and libraries
+static const char *eb_driver_path    = "build" PATH_SEP "compiler";
 static const char *output_dir        = "build/tests";
 
 #define CA65_OPTS   "-t atari -g"
@@ -499,6 +501,8 @@ static const char *expected_error;
 // Extra compiler options of the current test
 static const char *compiler_options = "";
 static const char *linker_objects = "";
+// Extra compiler options for all the tests, from the command line
+static const char *extra_options = "";
 
 static int compile_cross(const char *basname, const char *asmname,
                          const char *objname, const char *outname,
@@ -517,8 +521,8 @@ static int compile_cross(const char *basname, const char *asmname,
     unlink(objname);
     unlink(outname);
 
-    if (asprintf(&cmd, "%s " EB_PATHS " %s %s -c -o %s %s", eb_compiler, eb_target,
-                 compiler_options, asmname, basname) < 0)
+    if (asprintf(&cmd, "%s " EB_PATHS " %s %s %s -c -o %s %s", eb_compiler, eb_target,
+                 compiler_options, extra_options, asmname, basname) < 0)
     {
         fprintf(stderr, "%s: memory error.\n", basname);
         goto xit;
@@ -556,6 +560,14 @@ static int compile_cross(const char *basname, const char *asmname,
         }
         e = 0;
     }
+    else if (!e && !comp_ok)
+    {
+        // An error from the assembler or the linker is not a diagnostic: the
+        // compiler itself must reject the program.
+        fprintf(stderr, "%s: compiled without error, unexpected\n", basname);
+        e = -1;
+        goto xit;
+    }
     else if (!e)
     {
         e = -1;
@@ -576,7 +588,7 @@ static int compile_cross(const char *basname, const char *asmname,
         }
         len = 8191;
         e = run_prog(cmd, out, &len);
-        if (e && comp_ok)
+        if (e)
         {
             fprintf(stderr, "%s: assembly error: '%s'\n", asmname, out);
             goto xit;
@@ -593,21 +605,40 @@ static int compile_cross(const char *basname, const char *asmname,
 
         len = 8191;
         e = run_prog(cmd, out, &len);
-        if (e && comp_ok)
+        if (e)
         {
             fprintf(stderr, "%s: link error: '%s'\n", objname, out);
             goto xit;
         }
-        else if (!e && !comp_ok)
-        {
-            // Compilation succeeded (expected fail!)
-            fprintf(stderr, "%s: compiled without error, unexpected\n", basname);
-            e = -1;
-            goto xit;
-        }
-        else if (e)
-            e = 0;
     }
+
+xit:
+    free(cmd);
+    free(out);
+    return e;
+}
+
+// Builds the program as users do: one call to the compiler, that builds and
+// ranks all the optimizer candidates, and assembles and links the best one
+// with the memory options of the test.
+static int compile_driver(const char *basname, const char *outname)
+{
+    char *cmd = 0;
+    char *out = calloc(65536, 1);
+    int e = -1;
+
+    unlink(outname);
+    if (asprintf(&cmd, "%s" PATH_SEP "exbasic " EB_PATHS " " EB_TARGET " %s %s -o %s %s %s",
+                 eb_driver_path, compiler_options, extra_options, outname, basname,
+                 linker_objects) < 0)
+    {
+        fprintf(stderr, "%s: memory error.\n", basname);
+        goto xit;
+    }
+    size_t len = 65535;
+    e = run_prog(cmd, out, &len);
+    if (e)
+        fprintf(stderr, "%s: full build error: '%s'\n", basname, out);
 
 xit:
     free(cmd);
@@ -1111,6 +1142,10 @@ int exbtest(const char *fname)
     char *xexname = build_fname(tag_name, "xex");
     // romname: ROM file name
     char *romname = build_fname(tag_name, "rom");
+    // fullname: XEX file name (built with one call to the compiler)
+    char *fullname;
+    if (asprintf(&fullname, "%s/%s-full.xex", output_dir, tag_name) < 0)
+        exit(1);
     // asmname: Assembler file name
     char *asmname = build_fname(tag_name, "asm");
     // objname: Object file name
@@ -1208,6 +1243,26 @@ int exbtest(const char *fname)
                 break;
         }
 
+        // Complete build, with the optimizer candidates.  A companion
+        // assembly file shares the symbols of the generated assembly, so it
+        // can't be used here.
+        char *compname = companion_asm_fname(basname);
+        int has_companion = compname && !access(compname, F_OK);
+        free(compname);
+        if ((test & test_run) && !has_companion)
+        {
+            if (verbose)
+                fprintf(stderr, "%s: full build\n", fname);
+            if (compile_driver(basname, fullname))
+                break;
+            if (verbose)
+                fprintf(stderr, "%s: run full build\n", fname);
+            if (run_test_xex(fullname, input_buf, expected_out, max_cycles, 0))
+                break;
+            if (check_test_files(fname, output_dir, checks, nchecks, exists, nexists))
+                break;
+        }
+
         test_ok = 1;
     }
     while(0);
@@ -1226,6 +1281,7 @@ int exbtest(const char *fname)
     free(basname);
     free(romname);
     free(xexname);
+    free(fullname);
     free(asmname);
     free(objname);
     free(base_name);
@@ -1246,7 +1302,7 @@ int exbtest(const char *fname)
 int main(int argc, char **argv)
 {
     int opt;
-    while ((opt = getopt(argc, argv, "hvi:f:l:a:k:")) != -1)
+    while ((opt = getopt(argc, argv, "hvi:f:l:a:k:d:o:x:")) != -1)
     {
         switch (opt)
         {
@@ -1258,9 +1314,12 @@ int main(int argc, char **argv)
                         " -f <fp-compiler>: Sets path of cross-compiler [%s]\n"
                         " -l <lib-path>: Sets path for the libraries and includes [%s]\n"
                         " -a <ca65-path>: Sets path for the CA65 assembler [%s]\n"
-                        " -k <ld65-path>: Sets path for the LD65 linker [%s]\n",
+                        " -k <ld65-path>: Sets path for the LD65 linker [%s]\n"
+                        " -d <path>: Sets path of the complete compiler folder [%s]\n"
+                        " -o <path>: Sets folder for the generated files [%s]\n"
+                        " -x <options>: Adds compiler options to all the tests\n",
                         argv[0], eb_compiler,
-                        eb_lib_path, ca65_path, ld65_path);
+                        eb_lib_path, ca65_path, ld65_path, eb_driver_path, output_dir);
                 return 0;
             case 'v': // verbose
                 verbose = 1;
@@ -1276,6 +1335,15 @@ int main(int argc, char **argv)
                 break;
             case 'l': // cross libraries path
                 eb_lib_path = optarg;
+                break;
+            case 'd': // folder of the complete compiler
+                eb_driver_path = optarg;
+                break;
+            case 'o': // output folder
+                output_dir = optarg;
+                break;
+            case 'x': // extra compiler options
+                extra_options = optarg;
                 break;
             default:
                 return EXIT_FAILURE;

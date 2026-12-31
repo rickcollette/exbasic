@@ -74,10 +74,23 @@ the header are comments.  Recognised keys:
 | `compile` | Compile only, do not run.                                     |
 | `error`   | Expect a compile error; `Error:` gives the message.           |
 
-Each test is compiled and run three times: as an executable (XEX), as a
-cartridge image (ROM), and as an executable with all the code possible
-compiled to machine code (`-native:all`), unless the test gives its own
-`Options:`.
+Each test is compiled and run four times: as an executable (XEX), as a
+cartridge image (ROM), as an executable with all the code possible compiled to
+machine code (`-native:all`), unless the test gives its own `Options:`, and
+with one call to the compiler, that builds, ranks and links the optimizer
+candidates as users do.  Only this last build applies the linker options
+(`-memtop:`, `-reserve-top:`, `-run-workspace:`).  Tests with a companion
+`.asm` file skip it.
+
+Compile-error tests must be rejected by the compiler itself: an error from
+`ca65` or `ld65` is a failed test.
+
+`exbtest -x "<options>"` adds compiler options to all the tests, and
+`-o <folder>` selects a relative folder for the generated files, so several
+runs can work at the same time:
+
+    mkdir -p build/gate/bytecode
+    build/bin/exbtest -o build/gate/bytecode -x -no-native testsuite/tests/*.chk
 
 
 Input notation
