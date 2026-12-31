@@ -41,7 +41,7 @@ Work on branch `updates-implementation`. 134 DONE, 1 REJECTED.
 | BUG-28 | DONE | bd91315 | cli-tests.py memory limits |
 | BUG-29 | DONE | 25f8030 | err-const-result.bas |
 | BUG-30 | DONE | 25f8030 | fix-number-values.bas |
-| BUG-31 | DONE |  | typed-values.bas (U > -1); rule documented in ch. 5; fuzz-tests.py kinds mixed and localmixed against a model in Python |
+| BUG-31 | DONE | 0d1505f | typed-values.bas (U > -1); rule documented in ch. 5; fuzz-tests.py kinds mixed and localmixed against a model in Python |
 | BUG-32 | DONE | dbc2126 | test fix-nopen-full |
 | BUG-33 | DONE | 25f8030 | err-div-const.bas |
 | BUG-34 | DONE | 25f8030 | err-common-blob.bas |
@@ -69,8 +69,8 @@ Work on branch `updates-implementation`. 134 DONE, 1 REJECTED.
 | BUG-56 | DONE | bd91315 | mem-run-common.bas, fails before |
 | BUG-57 | DONE | bd91315 | mem-run-common.bas, fails before |
 | BUG-58 | DONE | bd91315 | mem-usr-stack.bas, fails before |
-| BUG-59 | DONE | bd91315 | DATA copied only if EXB_FREE is below MEMTOP, APPMHI from EXB_FREE. By inspection, a 16K machine with a cartridge was not run |
-| BUG-60 | DONE | bd91315 | EXE_END writes $40 to NMIEN, used by BREAK and errors. By inspection, NMIEN can't be read back |
+| BUG-59 | DONE | bd91315 | DATA copied only if EXB_FREE is below MEMTOP, APPMHI from EXB_FREE. Run in Altirra as an 800 with 16K: a small cartridge works, one with BLOB(8000) stops with ERROR- 2 |
+| BUG-60 | DONE | bd91315 | EXE_END writes $40 to NMIEN, used by BREAK and errors. In Altirra, a DLI counter after ERROR- 11: 7 to 17 in 10 frames before, stays in 6 now |
 | BUG-61 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-62 | DONE | 4baa153 | Constants are wrapped to 16 bits when loaded; fix-loop-const.bas has negative constants |
 | BUG-63 | DONE | dbc2126 | test fix-byref-empty |
@@ -78,9 +78,9 @@ Work on branch `updates-implementation`. 134 DONE, 1 REJECTED.
 | BUG-65 | DONE | dbc2126 | test fix-for-address |
 | BUG-66 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | INC-01 | DONE | 38d59f1 | frames, locals and results compile to machine code |
-| INC-02 | DONE |  | typed-values, typed-input, typed-funcs, for-uword, err-long-word, err-word-uword, err-for-long; 120 random mixed programs in 6 modes. FOR with a LONG counter stays an error with a clear message |
-| INC-03 | DONE |  | text-string.bas: comparisons in both orders, INPUT, INSTR over 255, mixed PRINT |
-| INC-04 | DONE |  | typed-float.bas: DIM, parameters, LOCAL and results AS FLOAT without % |
+| INC-02 | DONE | 0d1505f | typed-values, typed-input, typed-funcs, for-uword, err-long-word, err-word-uword, err-for-long; 120 random mixed programs in 6 modes. FOR with a LONG counter stays an error with a clear message |
+| INC-03 | DONE | 0d1505f | text-string.bas: comparisons in both orders, INPUT, INSTR over 255, mixed PRINT |
+| INC-04 | DONE | 0d1505f | typed-float.bas: DIM, parameters, LOCAL and results AS FLOAT without % |
 | INC-05 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |

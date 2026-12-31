@@ -390,15 +390,17 @@ def alt_path(path: Path) -> str:
     return "Z:" + str(path.resolve()).replace("/", "\\")
 
 
-def screen_lines(memory: bytes) -> list[str]:
+def screen_lines(memory: bytes, inverse: bool) -> list[str]:
+    """Text of the screen, inverse characters have the bit 7 as in ATASCII"""
     base = memory[0x58] | memory[0x59] << 8
     lines: list[str] = []
     for row in range(24):
         text = ""
         for value in memory[base + 40 * row : base + 40 * row + 40]:
+            high = value & 0x80 if inverse else 0
             value &= 0x7F
             value = value + 0x20 if value < 0x40 else value - 0x40 if value < 0x60 else value
-            text += chr(value) if 32 <= value < 127 else "."
+            text += chr(value | high) if 32 <= value < 127 else "."
         lines.append(text.strip())
     return [line for line in lines if line]
 
@@ -435,7 +437,7 @@ def run_altirra(case: Case, xex: Path, label: Path, altirra: Path, worker: int) 
                 memory = dump.read_bytes()
                 if case.smoke or case.expected is None:
                     return True, "reached execution breakpoint" if case.smoke else "completed"
-                got = screen_lines(memory)
+                got = screen_lines(memory, case.group == "tests")
                 wanted = [line.strip() for line in case.expected if line.strip()]
                 compared_got = got
                 compared_wanted = wanted

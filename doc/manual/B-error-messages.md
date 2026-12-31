@@ -693,7 +693,8 @@ ends an `INPUT` or `GET` (see [I/O errors and ERR()](#io-errors-and-err)).
 ' Ask for more memory than the Atari has
 DIM Small(10000)
 PRINT "20 KB allocated"
-DIM Huge(15000)
+Size = 15000 + PEEK(20) * 0
+DIM Huge(Size)
 PRINT "Not reached"
 ```
 
@@ -706,7 +707,9 @@ ERROR- 2
 ```
 
 Each element of a word array takes two bytes, so `Small` takes 20 KB and
-`Huge` would need 30 KB more.  To avoid the error, measure the memory with
+`Huge` would need 30 KB more.  The size of `Huge` uses `PEEK` so that the
+compiler does not know it: with two constant sizes, the compiler already
+reports `provable startup memory exceeds the selected target`.  To avoid the error, measure the memory with
 `FRE()` and reduce the arrays and strings (see [Performance and
 Memory](20-performance-and-memory.md#measuring-memory)).  After
 `PMGRAPHICS`, arrays and strings can't grow into the P/M graphics memory:

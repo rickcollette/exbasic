@@ -657,7 +657,6 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
     }
 }
 
-// Parse path list into a vector of strings
 #ifdef _WIN32
 static const bool has_drives = true;
 #else
