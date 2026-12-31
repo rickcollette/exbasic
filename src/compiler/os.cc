@@ -103,10 +103,19 @@ std::string os::dir_name(const std::string &path)
         return ".";
 }
 
+// Position of the dot of the extension of a file, not of its folders
+static size_t extension_pos(const std::string &name)
+{
+    auto sep = name.find_last_of(path_sep);
+    size_t start = sep == name.npos ? 0 : sep + 1;
+    auto pos = name.find_last_of('.');
+    return pos == name.npos || pos <= start ? name.npos : pos;
+}
+
 std::string os::add_extension(std::string name, std::string ext)
 {
-    auto pos = name.find_last_of(".");
-    if(pos == name.npos || pos == 0)
+    auto pos = extension_pos(name);
+    if(pos == name.npos)
         return name + ext;
     else
         return name.substr(0, pos) + ext;
@@ -114,8 +123,8 @@ std::string os::add_extension(std::string name, std::string ext)
 
 std::string os::get_extension_lower(std::string name)
 {
-    auto pos = name.find_last_of(".");
-    if(pos == name.npos || pos == 0)
+    auto pos = extension_pos(name);
+    if(pos == name.npos)
         return std::string();
     auto ret = name.substr(pos + 1);
     for(auto &c: ret)
@@ -182,14 +191,27 @@ int os::prog_exec(std::string exe, std::vector<std::string> &args,
     std::vector<const char *> pargs;
 #ifdef _WIN32
     auto exe_path = os::compiler_path(exe + ".exe");
-    // Escape any string with spaces in it:
+    // Quote the arguments as the C library of the programs reads them
     std::vector<std::string> esc_args;
     for(const auto &s : args)
     {
-        if(s.find(' ') != s.npos)
-            esc_args.push_back("\"" + s + "\"");
-        else
+        if(!s.empty() && s.find_first_of(" \t\"") == s.npos)
+        {
             esc_args.push_back(s);
+            continue;
+        }
+        std::string quoted = "\"";
+        size_t slashes = 0;
+        for(char c : s)
+        {
+            // Backslashes are only special before a quote
+            if(c == '"')
+                quoted.append(slashes + 1, '\\');
+            slashes = c == '\\' ? slashes + 1 : 0;
+            quoted += c;
+        }
+        quoted.append(slashes, '\\');
+        esc_args.push_back(quoted + "\"");
     }
     // Create a vector with C pointers
     for(const auto &s : esc_args)

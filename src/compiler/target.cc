@@ -24,9 +24,10 @@
 #include "synt-preproc.h"
 #include "synt-pstate.h"
 #include "synt-sm-list.h"
+#include <cerrno>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -45,34 +46,39 @@ class target_file
     uint32_t run_workspace_size = 0x0100;
     std::vector<target::optimization_region> optimization_regions;
     target_file(std::vector<std::string> target_path) : target_path(target_path) {}
-    void read_file(std::string fname);
+    // Returns the name of the target: the file name, or the name of the included
+    // target if the file has nothing else
+    std::string read_file(std::string fname);
 };
+
+bool parse_address(const std::string &text, uint32_t &result)
+{
+    // Hexadecimal with "$" or "0x", or decimal, also with leading zeros
+    int base = 10;
+    size_t start = 0;
+    if(text[0] == '$')
+        base = 16, start = 1;
+    else if(text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
+        base = 16, start = 2;
+    if(text.size() == start || !std::isxdigit((unsigned char)text[start]))
+        return false;
+    char *end = nullptr;
+    errno = 0;
+    auto value = std::strtoul(text.c_str() + start, &end, base);
+    if(*end || errno || value > 0xFFFF)
+        return false;
+    result = uint32_t(value);
+    return true;
+}
 
 static uint32_t parse_number(const std::string &text, const std::string &key,
                              const std::string &fname)
 {
-    std::string value = text;
-    int base = 0;
-    if(!value.empty() && value[0] == '$')
-    {
-        value = "0x" + value.substr(1);
-        base = 0;
-    }
-    size_t used = 0;
-    unsigned long result;
-    try
-    {
-        result = std::stoul(value, &used, base);
-    }
-    catch(...)
-    {
+    uint32_t result = 0;
+    if(!parse_address(text, result))
         throw std::runtime_error("Bad numeric value '" + text + "' for " + key +
                                  " in target file '" + fname + "'");
-    }
-    if(used != value.size() || result > std::numeric_limits<uint16_t>::max())
-        throw std::runtime_error("Bad numeric value '" + text + "' for " + key +
-                                 " in target file '" + fname + "'");
-    return uint32_t(result);
+    return result;
 }
 
 static std::vector<std::string> split_args(const std::string &args)
@@ -95,7 +101,7 @@ static std::string sub(std::string inp, size_t s, size_t e)
         return inp.substr(s, e - s);
 }
 
-void target_file::read_file(std::string fname)
+std::string target_file::read_file(std::string fname)
 {
     if(!fname.size())
         fname = "default";
@@ -113,8 +119,9 @@ void target_file::read_file(std::string fname)
         throw std::runtime_error("Can't open target definition file '" + fname + "'");
 
     // Read:
-    std::string line;
-    while(std::getline(f, line).good())
+    std::string line, included;
+    size_t keys = 0;
+    while(std::getline(f, line))
     {
         // Parse line:
         auto s = line.find_first_not_of(" \t\r\n");
@@ -126,9 +133,10 @@ void target_file::read_file(std::string fname)
             auto a = line.find_first_not_of(" \t\r\n", e);
             auto key = sub(line, s, e);
             auto args = sub(line, a, line.npos);
+            keys++;
             if(key == "include")
             {
-                read_file(args);
+                included = read_file(args);
             }
             else if(key == "library")
             {
@@ -206,6 +214,10 @@ void target_file::read_file(std::string fname)
                                          fname + "'");
         }
     }
+    if(keys == 1 && !included.empty())
+        return included;
+    auto name = fname.substr(fname.find_last_of("/\\") + 1);
+    return name.substr(0, name.rfind('.'));
 }
 
 target::target() {}
@@ -215,7 +227,7 @@ void target::load(std::vector<std::string> target_path,
 {
     // Read target file
     target_file f(target_path);
-    f.read_file(fname);
+    name_ = f.read_file(fname);
     lib_name = f.lib_name;
     cfg_name = f.cfg_name;
     bin_extension = f.bin_ext;

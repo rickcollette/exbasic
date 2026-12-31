@@ -99,27 +99,6 @@ static std::string to_lower(std::string in)
     return ret;
 }
 
-static bool parse_address(const std::string &text, uint32_t &result)
-{
-    std::string value = text;
-    if(!value.empty() && value[0] == '$')
-        value = "0x" + value.substr(1);
-    size_t used = 0;
-    unsigned long parsed;
-    try
-    {
-        parsed = std::stoul(value, &used, 0);
-    }
-    catch(...)
-    {
-        return false;
-    }
-    if(used != value.size() || parsed > 0xFFFFul)
-        return false;
-    result = uint32_t(parsed);
-    return true;
-}
-
 struct linked_segment
 {
     uint32_t start = 0;
@@ -574,6 +553,9 @@ static void write_debug_json(const std::string &name, const compiler &comp,
                 << json_escape(array.type) << "\", \"source_line\": " << array.line << "}";
         }
     out << "]\n}\n";
+    out.close();
+    if(!out)
+        throw std::runtime_error("can't write debug data file '" + name + "'");
 }
 
 static void write_memory_report(std::ostream &out, const compiler &comp, const target &tgt,
@@ -676,21 +658,27 @@ static void write_memory_report(std::ostream &out, const compiler &comp, const t
 }
 
 // Parse path list into a vector of strings
+#ifdef _WIN32
+static const bool has_drives = true;
+#else
+static const bool has_drives = false;
+#endif
+
+// Splits a list of folders separated with ":" or ";"
 static std::vector<std::string> parse_path_list(const std::string &str)
 {
-    std::vector<std::string> ret;
-    size_t pos = 0;
-    while(1)
+    std::vector<std::string> ret(1);
+    for(size_t i = 0; i < str.size(); i++)
     {
-        auto nxt = str.find(':', pos);
-        if(nxt == str.npos)
-        {
-            ret.emplace_back(str.substr(pos));
-            return ret;
-        }
-        ret.emplace_back(str.substr(pos, nxt - pos));
-        pos = nxt + 1;
+        // The ":" after the letter of a Windows drive is part of the path
+        bool drive = has_drives && str[i] == ':' && ret.back().size() == 1 &&
+                     i + 1 < str.size() && (str[i + 1] == '/' || str[i + 1] == '\\');
+        if((str[i] == ':' && !drive) || str[i] == ';')
+            ret.emplace_back();
+        else
+            ret.back() += str[i];
     }
+    return ret;
 }
 
 int main(int argc, char **argv)
@@ -838,6 +826,11 @@ int main(int argc, char **argv)
             got_outname = true;
             if(arg.size() > 2)
             {
+                // Not a file name, but other option not known
+                auto colon = arg.find(':');
+                if(arg.rfind("-opt", 0) == 0 || arg.rfind("-out", 0) == 0 ||
+                   arg.find('=') != arg.npos || (colon != arg.npos && colon != 3))
+                    return show_error("invalid option '" + arg + "', try -h for help");
                 out_name = arg.substr(2);
                 if(exe_name.empty())
                     exe_name = out_name;
@@ -870,8 +863,10 @@ int main(int argc, char **argv)
         else if(arg.rfind("-S:", 0) == 0 || arg.rfind("-S=", 0) == 0)
         {
             link_opts.push_back("--start-addr");
-            link_opts.push_back(arg.substr(3));
-            start_address_set = parse_address(arg.substr(3), start_address);
+            if(!parse_address(arg.substr(3), start_address))
+                return show_error("invalid start address '" + arg.substr(3) + "'");
+            link_opts.push_back(std::to_string(start_address));
+            start_address_set = true;
         }
         else if(arg.rfind("-memtop:", 0) == 0 || arg.rfind("-memtop=", 0) == 0)
         {
@@ -983,7 +978,7 @@ int main(int argc, char **argv)
     std::string cfg_file =
         cfg_file_def.size() ? cfg_file_def : os::compiler_path(tgt.cfg());
     asm_opts.insert(asm_opts.end(), tgt.ca65_args().begin(), tgt.ca65_args().end());
-    comp.module_target = target_name;
+    comp.module_target = tgt.name();
 
     if(module_mode)
     {
@@ -995,7 +990,11 @@ int main(int argc, char **argv)
         auto interface_name = os::add_extension(base, ".exi");
         std::cerr << "MODULE compile '" << input << "' to '" << object << "' and '"
                   << interface_name << "'\n";
-        return comp.compile_module(input, object, interface_name, tgt.sl(), keep_temps);
+        if(memory_report)
+            return show_error("-memory-report needs a linked program, it can't be used with "
+                              "-module");
+        return comp.compile_module(input, object, interface_name, tgt.sl(), keep_temps,
+                                   asm_opts, do_listing);
     }
 
     const uint32_t resolved_memtop = memtop_set ? memtop_override : tgt.memtop();
@@ -1592,6 +1591,9 @@ int main(int argc, char **argv)
                                     metrics_label_name, resolved_memtop,
                                     resolved_reserve_top, resolved_run_workspace,
                                     resolved_run_workspace_size);
+                report.close();
+                if(!report)
+                    return show_error("can't write memory report '" + memory_report_file + "'");
             }
         }
     }

@@ -43,9 +43,9 @@ static int dhex(char c)
     if(c >= '0' && c <= '9')
         return c - '0';
     else if(c >= 'a' && c <= 'f')
-        return c - 'a';
+        return c - 'a' + 10;
     else
-        return c - 'A';
+        return c - 'A' + 10;
 }
 
 static bool match_backslash(parse_state &p, std::string &str)
@@ -65,7 +65,7 @@ static bool match_backslash(parse_state &p, std::string &str)
             str += '\\';
         else if(p.ch('x') && (p.ch('0', '9') || p.ch('a', 'f') || p.ch('A', 'F')) &&
                 (p.ch('0', '9') || p.ch('a', 'f') || p.ch('A', 'F')))
-            str += char(16 * dhex(s.str()[1]) + dhex(s.str()[2]));
+            str += char(16 * dhex(s.str()[2]) + dhex(s.str()[3]));
         else
             return s(false);
         return s(true);

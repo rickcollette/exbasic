@@ -28,6 +28,17 @@ All notable changes to exBASIC are documented here.
 - Reports the right size for word, `LONG` and floating point arrays whose size
   comes from a variable with a known value.
 
+- Modules: private arrays with a constant size work, they used to write to page
+  zero. Functions can return a string or a floating point value with the suffix
+  in the name, or a `WORD` without declaring it, use floating point when the
+  program does not, and fit in one line. A module can import a module with
+  public variables. Errors show the line of the source. Modules built without
+  `-t` match `-t:atari`. Changes in included files are detected. `-module -g`
+  writes the listing.
+- Options that are not known and start with `-o`, as `-optimise:speed`, are an
+  error instead of a file name. Folders with a dot in the name, quotes in
+  arguments, and drive letters in `-target-path` work. Numbers with leading
+  zeros in the options are decimal.
 - The memory report gives the real free memory, it was about 8 KB too high, and
   describes the program written. The recursion estimate includes the limit of
   the 6502 stack.

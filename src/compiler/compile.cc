@@ -527,7 +527,7 @@ struct module_info
 {
     std::string name, target, source, object_hash, source_hash;
     std::set<std::string> public_names;
-    std::vector<std::string> signatures, dependencies;
+    std::vector<std::string> signatures, dependencies, include_files, include_hashes;
     compiler::startup_needs needs;
 };
 
@@ -680,6 +680,8 @@ static std::string read_interface(const std::string &name, module_info &info)
     info.source_hash = json_string_field(json, "source_hash");
     info.signatures = json_string_array(json, "signatures");
     info.dependencies = json_string_array(json, "dependencies");
+    info.include_files = json_string_array(json, "include_files");
+    info.include_hashes = json_string_array(json, "include_hashes");
     info.needs.fp = json_number_field(json, "uses_fp") != 0;
     info.needs.screen_gap = json_number_field(json, "screen_gap");
     info.needs.pm_pages = json_number_field(json, "pm_pages");
@@ -804,6 +806,28 @@ static std::string prefix_members(const std::string &line, const std::string &mo
     return out;
 }
 
+// Splits a list at the commas that are not inside parentheses
+static std::vector<std::string> split_items(const std::string &list)
+{
+    std::vector<std::string> ret(1);
+    int depth = 0;
+    for(char c : list)
+    {
+        depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+        if(c == ',' && !depth)
+            ret.emplace_back();
+        else
+            ret.back() += c;
+    }
+    for(auto &item : ret)
+        item = trim_copy(item);
+    return ret;
+}
+
+static std::vector<std::string> split_statements(const std::string &line);
+static bool return_with_value(const std::string &st);
+static bool interface_func_returns_value(const std::string &signature);
+
 static std::string analyze_module(std::vector<src_line> &src, module_info &info,
                                   bool transform,
                                   const std::map<std::string, module_info> &aliases)
@@ -811,7 +835,7 @@ static std::string analyze_module(std::vector<src_line> &src, module_info &info,
     bool header = false, ended = false;
     int function_depth = 0;
     std::set<std::string> members;
-    std::vector<bool> public_line(src.size(), false);
+    bool public_func = false, returns_value = false;
     for(size_t i = 0; i < src.size(); i++)
     {
         auto text = trim_copy(src[i].text);
@@ -838,61 +862,71 @@ static std::string analyze_module(std::vector<src_line> &src, module_info &info,
         if(ended)
             return src[i].file + ":" + std::to_string(src[i].line) +
                    ": statements after ENDMODULE are not allowed";
-        if(keyword_line(text, "ENDFUNC"))
-        {
-            if(function_depth)
-                function_depth--;
-            continue;
-        }
-        bool is_public = keyword_line(text, "PUBLIC", &rest);
-        auto decl = is_public ? rest : text;
-        std::string after;
-        if(keyword_line(decl, "FUNC", &after))
-        {
-            auto name = first_ident(after);
-            if(name.empty())
-                return "invalid FUNC declaration in module '" + info.name + "'";
+        auto error = [&](const std::string &msg) {
+            return src[i].file + ":" + std::to_string(src[i].line) + ": " + msg;
+        };
+        auto add_member = [&](const std::string &name, const std::string &signature,
+                              bool is_public) {
             members.insert(to_upper(name));
             if(is_public)
             {
                 info.public_names.insert(to_upper(name));
-                info.signatures.push_back(decl);
-                public_line[i] = true;
+                info.signatures.push_back(signature);
             }
-            function_depth++;
-        }
-        else if(!function_depth && keyword_line(decl, "DIM", &after))
+        };
+        bool first = true;
+        for(const auto &statement : split_statements(text))
         {
-            auto name = first_ident(after);
-            if(name.empty())
-                return "invalid DIM declaration in module '" + info.name + "'";
-            members.insert(to_upper(name));
+            auto decl = trim_copy(statement);
+            bool is_public = keyword_line(decl, "PUBLIC", &rest);
+            if(is_public && !first)
+                return error("PUBLIC must be at the start of the line");
+            first = false;
             if(is_public)
+                decl = rest;
+            std::string after;
+            if(keyword_line(decl, "ENDFUNC"))
             {
-                info.public_names.insert(to_upper(name));
-                info.signatures.push_back(decl);
-                public_line[i] = true;
+                // The result type is not declared: it is WORD, as the ones with
+                // other types need a suffix in the name
+                if(function_depth == 1 && public_func && returns_value &&
+                   !interface_func_returns_value(info.signatures.back()))
+                    info.signatures.back() += " AS WORD";
+                if(function_depth)
+                    function_depth--;
             }
-        }
-        else if(!function_depth && keyword_line(decl, "DECLARE NATIVE FUNC", &after))
-        {
-            auto name = first_ident(after);
-            members.insert(to_upper(name));
-            if(is_public)
+            else if(keyword_line(decl, "FUNC", &after))
             {
-                info.public_names.insert(to_upper(name));
-                info.signatures.push_back(decl);
-                public_line[i] = true;
+                auto name = first_ident(after);
+                if(name.empty())
+                    return "invalid FUNC declaration in module '" + info.name + "'";
+                add_member(name, decl, is_public);
+                public_func = is_public;
+                returns_value = false;
+                function_depth++;
             }
-        }
-        else if(!function_depth)
-        {
-            std::string import_name, import_alias;
-            if(parse_import(text, import_name, import_alias))
-                info.dependencies.push_back(import_name);
+            else if(function_depth)
+                returns_value = returns_value || return_with_value(decl);
+            else if(keyword_line(decl, "DIM", &after))
+            {
+                for(const auto &item : split_items(after))
+                {
+                    auto name = first_ident(item);
+                    if(name.empty())
+                        return "invalid DIM declaration in module '" + info.name + "'";
+                    add_member(name, "DIM " + item, is_public);
+                }
+            }
+            else if(keyword_line(decl, "DECLARE NATIVE FUNC", &after))
+                add_member(first_ident(after), decl, is_public);
             else
-                return src[i].file + ":" + std::to_string(src[i].line) +
-                       ": modules cannot contain top-level executable statements";
+            {
+                std::string import_name, import_alias;
+                if(parse_import(decl, import_name, import_alias))
+                    info.dependencies.push_back(import_name);
+                else if(!decl.empty())
+                    return error("modules cannot contain top-level executable statements");
+            }
         }
     }
     if(!header || !ended)
@@ -1035,15 +1069,13 @@ static std::string prescan_funcs(parse &s, const std::vector<src_line> &src)
             continue;
         // Search RETURN with value up to ENDFUNC
         bool value = false;
-        for(size_t j = i + 1; j < src.size(); j++)
-        {
-            auto st = split_statements(src[j].text);
-            if(to_upper(st[0]).compare(0, 7, "ENDFUNC") == 0)
-                break;
-            for(auto &x : st)
-                if(return_with_value(x))
-                    value = true;
-        }
+        bool end = false;
+        for(size_t j = i; j < src.size() && !end; j++)
+            for(auto &x : split_statements(src[j].text))
+            {
+                end = end || to_upper(x).compare(0, 7, "ENDFUNC") == 0;
+                value = value || (!end && return_with_value(x));
+            }
         s.new_line(src[i].text, i + 1);
         s.pos = pos;
         auto err = exb_register_func(s, src[i].line, value);
@@ -1177,10 +1209,10 @@ static std::string expand_modules(std::vector<src_line> &main_source,
                                   std::vector<std::string> &function_signatures,
                                   std::vector<std::string> &function_names,
                                   std::vector<std::string> &global_names,
-                                  compiler::startup_needs &needs)
+                                  compiler::startup_needs &needs,
+                                  std::vector<src_line> &declarations)
 {
     needs = compiler::startup_needs();
-    std::vector<src_line> declarations;
     std::set<std::string> loaded, visiting;
     std::map<std::string, module_info> main_aliases;
 
@@ -1228,6 +1260,13 @@ static std::string expand_modules(std::vector<src_line> &main_source,
         auto current_source_hash = file_hash(source_name);
         if(!current_source_hash.empty() && current_source_hash != info.source_hash)
             return "module source '" + source_name + "' changed after its interface was built";
+        for(size_t i = 0; i < info.include_files.size() && i < info.include_hashes.size(); i++)
+        {
+            auto hash = file_hash(info.include_files[i]);
+            if(!hash.empty() && hash != info.include_hashes[i])
+                return "file '" + info.include_files[i] + "' of module '" + info.name +
+                       "' changed after its interface was built";
+        }
 
         for(const auto &signature : info.signatures)
         {
@@ -1236,7 +1275,9 @@ static std::string expand_modules(std::vector<src_line> &main_source,
             if(keyword_line(mangled, "FUNC", &rest))
             {
                 function_signatures.push_back(mangled);
-                function_names.push_back(to_upper(first_ident(rest)));
+                // The labels don't have the type suffix
+                auto name = to_upper(first_ident(rest));
+                function_names.push_back(name.substr(0, name.find_first_of("$%&^#!")));
             }
             else if(keyword_line(mangled, "DIM", &rest))
             {
@@ -1279,13 +1320,13 @@ static std::string expand_modules(std::vector<src_line> &main_source,
         if(!error.empty())
             return line.file + ":" + std::to_string(line.line) + ": " + error;
     }
-    main_source.insert(main_source.begin(), declarations.begin(), declarations.end());
     return std::string();
 }
 
 int compiler::compile_module(std::string input_filename, std::string object_filename,
                              std::string interface_filename, const syntax::sm_list &sl,
-                             bool keep_asm)
+                             bool keep_asm, const std::vector<std::string> &asm_opts,
+                             bool asm_listing)
 {
     std::vector<src_line> source;
     std::vector<std::string> stack;
@@ -1307,43 +1348,41 @@ int compiler::compile_module(std::string input_filename, std::string object_file
     imported_function_signatures.clear();
     imported_function_names.clear();
     imported_global_names.clear();
+    std::vector<src_line> declarations;
     error = expand_modules(source, input_filename, include_dirs, module_target, module_objects,
                            debug_modules, imported_function_signatures,
                            imported_function_names, imported_global_names,
-                           imported_needs);
+                           imported_needs, declarations);
     if(!error.empty())
         return show_error(error);
     module_info transformed;
     error = analyze_module(source, transformed, true, {});
     if(!error.empty())
         return show_error(error);
+    // The files included, to detect changes
+    std::vector<std::string> included;
+    for(const auto &line : source)
+        if(line.file != input_filename &&
+           std::find(included.begin(), included.end(), line.file) == included.end())
+            included.push_back(line.file);
+    source.insert(source.begin(), declarations.begin(), declarations.end());
 
-    auto temp_source = object_filename + ".module.bas";
-    {
-        std::ofstream temp(temp_source, std::ios::binary);
-        if(!temp)
-            return show_error("can't create temporary module source '" + temp_source + "'");
-        for(const auto &line : source)
-            temp << line.text;
-    }
     auto old_module_mode = module_object_mode;
-    auto old_suppress = suppress_module_expansion;
     auto old_name = module_object_name;
     auto old_show_text = show_text;
     module_object_mode = true;
-    suppress_module_expansion = true;
+    module_source = &source;
     module_object_name = info.name;
     show_text = false;
     parsed_program.reset();
     parsed_program_input.clear();
-    auto compile_status = compile_file(temp_source, asm_name, sl, std::string());
+    auto compile_status = compile_file(input_filename, asm_name, sl, std::string());
     module_object_mode = old_module_mode;
-    suppress_module_expansion = old_suppress;
+    module_source = nullptr;
     module_object_name = old_name;
     show_text = old_show_text;
     parsed_program.reset();
     parsed_program_input.clear();
-    os::remove_file(temp_source);
     if(compile_status)
     {
         if(!keep_asm)
@@ -1352,7 +1391,11 @@ int compiler::compile_module(std::string input_filename, std::string object_file
     }
 
     std::vector<std::string> args{"ca65", "-I", os::compiler_path("asminc"),
-                                  "-o", object_filename, asm_name};
+                                  "-o", object_filename};
+    if(asm_listing)
+        args.insert(args.end(), {"-l", os::add_extension(object_filename, ".lst")});
+    args.insert(args.end(), asm_opts.begin(), asm_opts.end());
+    args.push_back(asm_name);
     auto asm_status = os::prog_exec("ca65", args);
     if(!keep_asm)
         os::remove_file(asm_name);
@@ -1380,10 +1423,19 @@ int compiler::compile_module(std::string input_filename, std::string object_file
     out << "],\n  \"signatures\": [";
     for(size_t i = 0; i < info.signatures.size(); i++)
         out << (i ? ", " : "") << json_quote(info.signatures[i]);
+    out << "],\n  \"include_files\": [";
+    for(size_t i = 0; i < included.size(); i++)
+        out << (i ? ", " : "") << json_quote(os::absolute_path(included[i]));
+    out << "],\n  \"include_hashes\": [";
+    for(size_t i = 0; i < included.size(); i++)
+        out << (i ? ", " : "") << json_quote(file_hash(included[i]));
     out << "],\n  \"dependencies\": [";
     for(size_t i = 0; i < info.dependencies.size(); i++)
         out << (i ? ", " : "") << json_quote(info.dependencies[i]);
     out << "]\n}\n";
+    out.close();
+    if(!out)
+        return show_error("can't write module interface '" + interface_filename + "'");
     return 0;
 }
 
@@ -1395,25 +1447,27 @@ int compiler::compile_file(std::string iname, std::string output_filename,
 
     // Read the full source, expanding INCLUDE files
     std::vector<src_line> src;
+    if(module_source)
+        src = *module_source;
+    else
     {
         std::vector<std::string> stack;
         auto err = read_source(iname, src, stack, include_dirs);
         if(err.size())
             return show_error(err);
-        if(!suppress_module_expansion)
-        {
-            module_objects.clear();
-            debug_modules.clear();
-            imported_function_signatures.clear();
-            imported_function_names.clear();
-            imported_global_names.clear();
-            err = expand_modules(src, iname, include_dirs, module_target, module_objects,
-                                 debug_modules, imported_function_signatures,
-                                 imported_function_names, imported_global_names,
-                                 imported_needs);
-            if(err.size())
-                return show_error(err);
-        }
+        module_objects.clear();
+        debug_modules.clear();
+        imported_function_signatures.clear();
+        imported_function_names.clear();
+        imported_global_names.clear();
+        std::vector<src_line> declarations;
+        err = expand_modules(src, iname, include_dirs, module_target, module_objects,
+                             debug_modules, imported_function_signatures,
+                             imported_function_names, imported_global_names,
+                             imported_needs, declarations);
+        if(err.size())
+            return show_error(err);
+        src.insert(src.begin(), declarations.begin(), declarations.end());
     }
 
     ofile.open(output_filename);
@@ -1992,12 +2046,33 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     ofile << "\t.segment \"HEAPA\"\n"
           << vars_start << ":\n";
     bool has_buffers = !s.bounded_buffers.empty();
+    // The DIMs of a module are not executed: its arrays have a fixed address.
+    // The elements are cleared with the variables, the addresses are not.
+    std::map<std::string, unsigned> fixed_arrays;
+    if(module_object_mode)
+        for(const auto &array : s.startup_arrays)
+        {
+            if(!array.known)
+                return show_error("the array '" + array.name + "' of the module needs a "
+                                  "constant size");
+            fixed_arrays[array.name] = array.bytes;
+        }
     // And now, output all variables:
     for(auto &v : vlist)
     {
         auto vtype = VarType(v.first & 0xFF);
         if(s.bounded_buffers.count(v.second))
             continue;
+        auto fixed = fixed_arrays.find(v.second);
+        if(fixed != fixed_arrays.end())
+        {
+            auto variable = var_symbol(v.second);
+            ofile << variable << "_array:\t.res " << fixed->second << "\n"
+                  << "\t.segment \"DATA\"\n\t.export " << variable << "\n"
+                  << variable << ":\t.word " << variable << "_array\t; "
+                  << get_vt_name(vtype) << " variable\n\t.segment \"HEAPA\"\n";
+            continue;
+        }
         ofile << "\t.export " << var_symbol(v.second) << "\n"
               << var_symbol(v.second) << ":\t.res " << get_vt_size(vtype) << "\t; "
               << get_vt_name(vtype) << " variable\n";
@@ -2089,5 +2164,14 @@ int compiler::compile_file(std::string iname, std::string output_filename,
     if(common.size())
         ofile << "\t.segment \"" << segname << "\"\n" << common;
 
+    ofile.close();
+    if(!ofile)
+        return show_error("can't write output file '" + output_filename + "'");
+    if(lstfile.is_open())
+    {
+        lstfile.close();
+        if(!lstfile)
+            return show_error("can't write listing file '" + listing_filename + "'");
+    }
     return 0;
 }

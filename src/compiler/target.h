@@ -29,6 +29,9 @@ namespace syntax
 class sm_list;
 }
 
+// Reads a 16-bit number, returns false if not valid
+bool parse_address(const std::string &text, uint32_t &result);
+
 class target
 {
   public:
@@ -40,6 +43,7 @@ class target
 
   private:
     syntax::sm_list s;
+    std::string name_;
     std::string lib_name;
     std::string cfg_name;
     std::string bin_extension;
@@ -55,6 +59,7 @@ class target
     void load(std::vector<std::string> target_folder,
               std::vector<std::string> syntax_folder, std::string fname);
     const syntax::sm_list &sl() const { return s; }
+    std::string name() const { return name_; }
     std::string lib() const { return lib_name; }
     std::string cfg() const { return cfg_name; }
     std::string bin_ext() const { return bin_extension; }

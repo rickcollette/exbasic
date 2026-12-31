@@ -26,6 +26,7 @@
 #include <vector>
 
 class parse;
+struct src_line;
 
 namespace syntax
 {
@@ -148,7 +149,8 @@ class compiler
     std::vector<std::string> imported_global_names;
     std::vector<std::string> imported_function_names;
     bool module_object_mode = false;
-    bool suppress_module_expansion = false;
+    // Lines of the module being compiled, with the imports already expanded
+    const std::vector<src_line> *module_source = nullptr;
     std::string module_object_name;
     std::vector<std::string> debug_source_files;
     std::vector<debug_source_line> debug_source_lines;
@@ -165,7 +167,8 @@ class compiler
                      const syntax::sm_list &sl, std::string listing_filename);
     int compile_module(std::string input_filename, std::string object_filename,
                        std::string interface_filename, const syntax::sm_list &sl,
-                       bool keep_asm);
+                       bool keep_asm, const std::vector<std::string> &asm_opts,
+                       bool asm_listing);
 
   private:
     std::shared_ptr<parse> parsed_program;

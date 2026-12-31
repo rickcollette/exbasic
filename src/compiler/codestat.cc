@@ -45,23 +45,10 @@ class opstat
             }
             else
             {
-                if(c.is_byte() && old == "TOK_BYTE")
+                // An operand: the next instruction still follows this one
+                if((c.is_byte() && old == "TOK_BYTE") || (c.is_word() && old == "TOK_NUM"))
                     c3[{old, c.get_val()}]++;
-                else if(c.is_sbyte() && old == "TOK_BYTE")
-                    continue;
-                else if(c.is_sbyte() && old == "TOK_BYTE_POKE")
-                    continue;
-                else if(c.is_word() && old == "TOK_NUM")
-                    c3[{old, c.get_val()}]++;
-                else if(c.is_sword() && old == "TOK_NUM")
-                    continue;
-                else if(c.is_sword() && old == "TOK_NUM_POKE")
-                    continue;
-                else if(c.is_byte() && old == "TOK_VAR_LOAD")
-                    continue;
-                else if(c.is_byte() && old == "TOK_VAR_ADDR")
-                    continue;
-                else
+                else if(c.is_label())
                     old.clear();
             }
         }

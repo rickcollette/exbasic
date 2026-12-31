@@ -170,8 +170,9 @@ Sets the name of the output file.
 -oname
 ```
 
-The name can be the next argument or follow `-o` directly.  Do not use `:`
-or `=` with this option: `-o:x.xex` names the file `:x.xex`.
+The name can be the next argument or follow `-o` directly.  Names that look
+like other options, as `-optimise:speed`, `-o:x.xex` or `-output`, are an
+error: use `-o` and a space for a file name that starts with `pt` or `ut`.
 
 The name applies to the next input file on the command line:
 
@@ -207,9 +208,13 @@ target-specific object plus a versioned `.exi` interface. With
 `IMPORT Math` searches the importing source directory, each
 `-module-path:` directory, and each `-I:` directory. The compiler verifies the
 interface ABI, target, and sibling object hash before linking the object. If
-the original source is present its hash is checked too, but source-free
+the original source, or a file that it includes, is present its hash is checked
+too, but source-free
 distribution of the `.exi`/`.o` pair is supported. See [Separately compiled
 BASIC modules](17-program-organization.md#separately-compiled-basic-modules).
+
+With `-g` it also writes the assembler listing. `-memory-report` can't be used
+with `-module`, as the memory is known after linking the program.
 
 ### -memory-report, -memtop, -reserve-top, and -run-workspace
 
@@ -583,7 +588,8 @@ Sets the list of folders where target files are searched.
 -target-path:folder1:folder2
 ```
 
-The folders are separated by `:` (also on Windows).  The list replaces the
+The folders are separated by `:` or `;`.  On Windows, the `:` of a drive, as in
+`C:\targets`, is part of the folder.  The list replaces the
 default search path (see [Search paths](#search-paths)).  The syntax files,
 runtime libraries and linker configurations are still searched in the
 default path.
@@ -596,7 +602,7 @@ target files are searched.
 -syntax-path:folder1:folder2
 ```
 
-The folders are separated by `:`.  The default is the `syntax` folder of
+The folders are separated by `:` or `;`.  The default is the `syntax` folder of
 each folder of the default search path.  A syntax file that is not found
 gives `can't open syntax file: 'name.syn'`.
 

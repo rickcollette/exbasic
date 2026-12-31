@@ -255,6 +255,10 @@ and circular imports. A module may export typed functions, declared native
 functions, and statically sized globals including bounded data. Cross-module
 inlining and dynamic public arrays are not supported.
 
+The arrays of a module need a constant size, as `DIM Table(20)`: they are part
+of the program and `CLR` only clears their elements. A public function without
+a declared result type and with a `RETURN` value returns a `WORD`.
+
 ## Chaining programs
 
 A program that is too big for the memory of the Atari can be split into

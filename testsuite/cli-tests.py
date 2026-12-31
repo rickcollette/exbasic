@@ -216,6 +216,102 @@ def test_address_options(root):
         build(root, work + args[0], *args[1:], "prog.bas")
 
 
+def test_modules(root):
+    """Types, arrays, floating point and imports of modules"""
+    (root / "Base.bas").write_text(
+        "MODULE Base\nPUBLIC DIM Total AS WORD\nPUBLIC DIM Rate AS LONG\nENDMODULE\n")
+    (root / "part.bas").write_text(
+        "PUBLIC FUNC Half%(V%)\n  RETURN V% / 2\nENDFUNC\n")
+    (root / "Tool.bas").write_text(
+        "' A comment\nMODULE Tool ' the name\nIMPORT Base AS B\nDIM List(5), Mask(9) BYTE\n"
+        "PUBLIC FUNC Put(N, V) ' store\n  List(N) = V : Mask(N) = V + 1\n"
+        "  B.Total = B.Total + V\n  B.Rate = 100000L\nENDFUNC\n"
+        "PUBLIC FUNC Get(N)\n  IF N < 0 THEN RETURN -1\n  RETURN List(N) + Mask(N)\nENDFUNC\n"
+        "PUBLIC FUNC Hex$(N) : RETURN \"$\" + STR$(N) : ENDFUNC\n"
+        "PUBLIC FUNC One() : RETURN 1 : ENDFUNC\n"
+        "INCLUDE \"part.bas\"\nENDMODULE\n")
+    main = ("IMPORT Tool AS T\nIMPORT Base AS B\nT.Put(5, 300)\nT.Put(2, 7)\n"
+            "PRINT T.Get(5); \" \"; T.Get(2); \" \"; T.Get(-1)\n"
+            "PRINT B.Total\nPRINT B.Rate\nPRINT T.Hex$(12); T.One()\n")
+    (root / "ints.bas").write_text(main + "CLR\nPRINT T.Get(5)\n")
+    (root / "main.bas").write_text(main + "X% = T.Half%(5)\nPRINT X%\n")
+    (root / "call.bas").write_text(
+        "IMPORT Tool AS T\nPRINT \"A\"\nT.Half%(5)\nPRINT \"B\"\n")
+    # The default target is "atari"
+    build(root, "-module", "Base.bas")
+    build(root, "-module", "-t:atari", "Tool.bas")
+    for mode in ("-no-native", "-native:all"):
+        build(root, "-g", "-t:atari", mode, "ints.bas")
+        assert output(root, "ints.xex") == ["345 15 -1", "307", "100000", "$121", "0"]
+        build(root, "-g", mode, "main.bas")
+        assert output(root, "main.xex") == ["345 15 -1", "307", "100000", "$121", "2.5"]
+    # Only the module uses floating point
+    build(root, "-g", "call.bas")
+    assert output(root, "call.xex") == ["A", "B"]
+    with (root / "part.bas").open("a") as f:
+        f.write("' changed\n")
+    build(root, "main.bas", fails="part.bas' of module 'Tool' changed")
+
+
+def test_module_errors(root):
+    """Errors have the file and the line of the source"""
+    def module(text, **args):
+        (root / "Bad.bas").write_text("MODULE Bad\n" + text + "ENDMODULE\n")
+        build(root, "-module", "Bad.bas", **args)
+    module("DIM N\nDIM A(N)\n", fails="needs a constant size")
+    module("PUBLIC FUNC F()\n  X = = 1\nENDFUNC\n", fails="Bad.bas:3:")
+    module("DIM N : PRINT N\n", fails="Bad.bas:2: modules cannot contain")
+    module("DIM N : PUBLIC DIM M\n", fails="PUBLIC must be at the start")
+
+
+def test_options(root):
+    (root / "prog.bas").write_text("PRINT 1\nX = 2 : Y = X\n")
+    for wrong in ("-optimise:speed", "-optimize", "-output:x", "-o=x"):
+        build(root, wrong, "prog.bas", fails="invalid option")
+    # Only the dots of the file name start an extension
+    (root / "v1.0").mkdir()
+    build(root, "-g", "-o", "v1.0/game", "prog.bas")
+    assert "game.lbl" in names(root / "v1.0"), names(root / "v1.0")
+    assert not (root / "v1.lbl").exists() and not (root / "v1.asm").exists()
+    # Leading zeros are not octal
+    build(root, "-S:010240", "-g", "prog.bas")
+    assert "al 002800 .__STARTADDRESS__" in (root / "prog.lbl").read_text()
+    build(root, "-S:zero", "prog.bas", fails="invalid start address")
+    # Arguments of the assembler with spaces, quotes and backslashes
+    (root / "a b").mkdir()
+    (root / "a b" / "val.inc").write_text("VAL = 7\n")
+    (root / "use.asm").write_text(
+        " .include \"val.inc\"\n .export GETVAL\n .code\nGETVAL: ldx #0\n lda #VAL\n rts\n")
+    (root / "use.bas").write_text("PRINT USR(@GETVAL)\n")
+    build(root, "-g", "-o", "use2.xex", "-X:-I", "-X:a b" + os.sep, "use.bas", "use.asm")
+    assert output(root, "use2.xex") == ["7"]
+    # Pairs of instructions, also after an operand
+    stats = build(root, "-no-native", "-n", "-prof", "prog.bas")
+    assert "\tTOK_BYTE\tTOK_VAR_STORE\n" in stats or "\tTOK_NUM\tTOK_" in stats, stats
+    assert "\tTOK_VAR_LOAD\tTOK_" in stats, stats
+
+
+def test_module_options(root):
+    (root / "Tool.bas").write_text(
+        "MODULE Tool\nPUBLIC FUNC One()\n  RETURN 1\nENDFUNC\nENDMODULE\n")
+    build(root, "-module", "-memory-report", "Tool.bas", fails="needs a linked program")
+    build(root, "-module", "-g", "Tool.bas")
+    assert names(root) == ["Tool.bas", "Tool.exi", "Tool.lst", "Tool.o"], names(root)
+
+
+def test_target_files(root):
+    """A target file without a last end of line, and "\\x" in a syntax file"""
+    (root / "extra.syn").write_text(
+        "STATEMENT:\n    \"\\x4Aump\\x5a\" emit { TOK_BYTE_PUT, 42 }\n")
+    (root / "extra.tgt").write_text(
+        "include atari\nsyntax extra.syn\nrun-workspace 01536\nmemtop $8FFF")
+    paths = [f"-target-path:{root};{ENV['EXBASIC_HOME']}",
+             f"-syntax-path:{root};{ENV['EXBASIC_HOME']}/syntax"]
+    (root / "prog.bas").write_text("JUMPZ\nPRINT DPEEK(741)\n")
+    build(root, *paths, "-t:extra", "-g", "prog.bas")
+    assert output(root, "prog.xex") == ["*-28672"], output(root, "prog.xex")
+
+
 def run(test):
     with tempfile.TemporaryDirectory(prefix="exb-cli-") as tmp:
         try:

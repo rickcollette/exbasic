@@ -7,7 +7,7 @@ Reviewed at commit `43591f8` (version 1.2.5). This is a list of proposed changes
 <!-- progress -->
 ## Progress
 
-Work on branch `updates-implementation`. 57 DONE, 78 TODO.
+Work on branch `updates-implementation`. 74 DONE, 61 TODO.
 
 | ID | State | Commit | Evidence |
 |---|---|---|---|
@@ -24,17 +24,17 @@ Work on branch `updates-implementation`. 57 DONE, 78 TODO.
 | BUG-11 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | BUG-12 | DONE | 25f8030 | fix-text-values.bas, err-text-self.bas. TOSTRING uses a hidden string except in a plain assignment |
 | BUG-13 | DONE | 25f8030 | fix-number-values.bas |
-| BUG-14 | DONE |  | cli-tests.py memory report: equal to FRE() + 1 in 4 modes |
-| BUG-15 | DONE |  | cli-tests.py startup need: 4 programs with a DIM that is skipped |
-| BUG-16 | TODO |  |  |
-| BUG-17 | TODO |  |  |
-| BUG-18 | TODO |  |  |
-| BUG-19 | TODO |  |  |
-| BUG-20 | TODO |  |  |
-| BUG-21 | TODO |  |  |
-| BUG-22 | DONE |  | cli-tests.py memory report compares with the label file of the program written |
+| BUG-14 | DONE | 31dd26f | cli-tests.py memory report: equal to FRE() + 1 in 4 modes |
+| BUG-15 | DONE | 31dd26f | cli-tests.py startup need: 4 programs with a DIM that is skipped |
+| BUG-16 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-17 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-18 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-19 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-20 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-21 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-22 | DONE | 31dd26f | cli-tests.py memory report compares with the label file of the program written |
 | BUG-23 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py checks the files left |
-| BUG-24 | DONE |  | cli-tests.py address options |
+| BUG-24 | DONE | 31dd26f | cli-tests.py address options |
 | BUG-25 | DONE |  | In the BUG-03 commit a8c301c; cli-tests.py: test_link_error |
 | BUG-26 | DONE | bd91315 | cli-tests.py memory limits; Altirra shows MEMTOP $BC1F at the end |
 | BUG-27 | DONE | bd91315 | cli-tests.py memory limits |
@@ -48,18 +48,18 @@ Work on branch `updates-implementation`. 57 DONE, 78 TODO.
 | BUG-35 | DONE | 25f8030 | err-two-dots.bas |
 | BUG-36 | TODO |  |  |
 | BUG-37 | TODO |  |  |
-| BUG-38 | TODO |  |  |
+| BUG-38 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-39 | DONE | bd91315 | cli-tests.py module variables, fails before |
-| BUG-40 | TODO |  |  |
-| BUG-41 | TODO |  |  |
-| BUG-42 | TODO |  |  |
-| BUG-43 | DONE |  | cli-tests.py address options |
-| BUG-44 | TODO |  |  |
-| BUG-45 | TODO |  |  |
-| BUG-46 | TODO |  |  |
-| BUG-47 | TODO |  |  |
-| BUG-48 | TODO |  |  |
-| BUG-49 | TODO |  |  |
+| BUG-40 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-41 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-42 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-43 | DONE | 31dd26f | cli-tests.py address options |
+| BUG-44 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-45 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-46 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-47 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-48 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
+| BUG-49 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | BUG-50 | TODO |  |  |
 | BUG-51 | TODO |  |  |
 | BUG-52 | DONE | bd91315 | mem-frame-screen.bas and mem-clr-buffers.bas fail before; checked in Altirra |
@@ -76,7 +76,7 @@ Work on branch `updates-implementation`. 57 DONE, 78 TODO.
 | BUG-63 | TODO |  |  |
 | BUG-64 | DONE | 25f8030 | fix-number-values.bas |
 | BUG-65 | TODO |  |  |
-| BUG-66 | DONE |  | cli-tests.py recursion estimate |
+| BUG-66 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | INC-01 | TODO |  |  |
 | INC-02 | TODO |  |  |
 | INC-03 | TODO |  |  |
@@ -84,7 +84,7 @@ Work on branch `updates-implementation`. 57 DONE, 78 TODO.
 | INC-05 | DONE | 25f8030 | fix-func-results.bas. A second slot is only used while the first result can still be read |
 | INC-06 | DONE | 4baa153 | frame-tests.py checks WORD, float, UWORD and LONG arrays |
 | INC-07 | DONE | bd91315 | HEAP removed, HEAPA not aligned; samples use up to 228 bytes less |
-| INC-08 | TODO |  |  |
+| INC-08 | DONE |  | cli-tests.py (modules, module errors, options, target files); module-tests and frame-tests pass; .chk suite in all modes |
 | INC-09 | TODO |  |  |
 | INC-10 | TODO |  |  |
 | INC-11 | TODO |  |  |
@@ -94,7 +94,7 @@ Work on branch `updates-implementation`. 57 DONE, 78 TODO.
 | INC-15 | DONE | bd91315 | xframe.asm removed |
 | INC-16 | DONE | bd91315 | no_common removed from the ROM, H_BUF is $FFFF. By inspection |
 | INC-17 | TODO |  |  |
-| INC-18 | DONE |  | cli-tests.py recursion estimate |
+| INC-18 | DONE | 31dd26f | cli-tests.py recursion estimate |
 | DOC-01 | TODO |  |  |
 | DOC-02 | TODO |  |  |
 | DOC-03 | TODO |  |  |
